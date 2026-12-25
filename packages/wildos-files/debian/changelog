@@ -1,3 +1,12 @@
+wildos-files (0.1.89) trixie; urgency=medium
+
+  * Network drives can be renamed: a display name when mapping a drive,
+    a Rename entry on network folders and sidebar rows, and the name
+    shows in the sidebar, Home's Quick access and This computer instead
+    of the host or share folder.
+
+ -- Martin Felke <martin.felke@googlemail.com>  Fri, 25 Dez 2026 23:32:08 +0000
+
 wildos-files (0.1.88) trixie; urgency=medium
 
   * Properties > Digital Signatures recognises signed Windows programs.
