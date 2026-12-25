@@ -35,6 +35,9 @@ UI.Dialog {
         login = false;
         problem = "";
         address = "";
+        // Every mapping starts with an empty name field: the name a drive
+        // already carries stays as it is, and typing one here replaces it.
+        nameBox.text = "";
         userBox.text = "";
         passwordBox.text = "";
     }
