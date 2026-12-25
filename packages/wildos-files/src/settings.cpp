@@ -7,8 +7,11 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QScreen>
 #include <QSize>
 #include <QStandardPaths>
@@ -20,6 +23,14 @@ namespace
 QString configPath(const QString &name)
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QLatin1Char('/') + name;
+}
+
+// The key a display name is stored under: the same normalization
+// pinAddress gives a network pin, so a rename and the pin it was opened
+// from always agree on the address.
+QString driveNameKey(const QUrl &url)
+{
+    return url.adjusted(QUrl::RemovePassword | QUrl::StripTrailingSlash | QUrl::NormalizePathSegments).toString();
 }
 }
 
@@ -233,6 +244,59 @@ void Settings::setPinnedPlaces(const QStringList &places)
     KConfigGroup group(m_config, QStringLiteral("Sidebar"));
     group.writeEntry("Pinned", places);
     m_config->sync();
+}
+
+QString Settings::driveDisplayName(const QUrl &url) const
+{
+    const QJsonDocument doc = driveNamesDoc();
+    if (!doc.isObject()) {
+        return {};
+    }
+    return doc.object().value(driveNameKey(url)).toString();
+}
+
+void Settings::setDriveDisplayName(const QUrl &url, const QString &name)
+{
+    // A missing or corrupt file starts fresh rather than writing into
+    // nothing.
+    QJsonObject obj;
+    const QJsonDocument doc = driveNamesDoc();
+    if (doc.isObject()) {
+        obj = doc.object();
+    }
+    const QString key = driveNameKey(url);
+    if (name.isEmpty()) {
+        obj.remove(key);
+    } else {
+        obj.insert(key, name);
+    }
+    writeDriveNamesDoc(QJsonDocument(obj));
+}
+
+QJsonDocument Settings::driveNamesDoc() const
+{
+    QFile file(driveNamesPath());
+    if (!file.open(QIODevice::ReadOnly)) {
+        return QJsonDocument();
+    }
+    return QJsonDocument::fromJson(file.readAll());
+}
+
+void Settings::writeDriveNamesDoc(const QJsonDocument &doc)
+{
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+                        + QStringLiteral("/wildos-files");
+    QDir().mkpath(dir);
+    QFile file(driveNamesPath());
+    if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        file.write(doc.toJson(QJsonDocument::Indented));
+    }
+}
+
+QString Settings::driveNamesPath() const
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+           + QStringLiteral("/wildos-files/drive-names.json");
 }
 
 void Settings::write(const char *key, const QVariant &value)

@@ -6,6 +6,7 @@
 #include <QQmlEngine>
 #include <QHash>
 #include <QUrl>
+#include <QJsonDocument>
 #include <QVariantMap>
 
 // View options the user changes from the View menu, kept between sessions
@@ -87,6 +88,11 @@ public:
     // so they can be moved and unpinned like any other pin.
     QStringList pinnedPlaces() const;
     void setPinnedPlaces(const QStringList &places);
+    // A custom display name for a network drive, so it does not have to
+    // show as the host name or share folder. Empty means the name is
+    // generated as usual. Stored in wildos-files/drive-names.json.
+    QString driveDisplayName(const QUrl &url) const;
+    void setDriveDisplayName(const QUrl &url, const QString &name);
 
     // "xlarge", "large", "icons" (medium), "small", "list", "details",
     // "tiles" or "content", remembered for each folder the way
@@ -165,6 +171,9 @@ private:
     bool mediaFolder(const QUrl &url) const;
     void readClickMode();
     void pinStandardFolders();
+    QJsonDocument driveNamesDoc() const;
+    void writeDriveNamesDoc(const QJsonDocument &doc);
+    QString driveNamesPath() const;
 
     KSharedConfigPtr m_config;
     bool m_showExtensions = false;

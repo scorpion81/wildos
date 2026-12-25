@@ -113,7 +113,8 @@ void PlacesModel::reload()
             // A share is named after its folder, as Windows names a pinned
             // network folder; the NAS itself by its own name.
             const QString folder = url.adjusted(QUrl::StripTrailingSlash).fileName();
-            places.append({folder.isEmpty() ? url.host() : folder, QStringLiteral("server"), url, QStringLiteral("pinned"), QString(), false});
+            const QString custom = Settings::instance()->driveDisplayName(url);
+            places.append({!custom.isEmpty() ? custom : (folder.isEmpty() ? url.host() : folder), QStringLiteral("server"), url, QStringLiteral("pinned"), QString(), false});
             continue;
         }
         if (!url.isLocalFile()) {
@@ -385,4 +386,23 @@ void PlacesModel::pinAt(const QList<QUrl> &urls, int position)
 void PlacesModel::mount(const QString &udi)
 {
     Drives::instance()->mount(udi);
+}
+
+bool PlacesModel::isNetworkUrl(const QUrl &url) const
+{
+    return isNetwork(url);
+}
+
+QString PlacesModel::driveDisplayName(const QUrl &url) const
+{
+    return Settings::instance()->driveDisplayName(url);
+}
+
+void PlacesModel::setDriveName(const QUrl &url, const QString &name)
+{
+    Settings::instance()->setDriveDisplayName(url, name);
+    // The sidebar shows the pins, and Home's Quick access shows the same,
+    // so both refresh so the new name appears right away.
+    reload();
+    Home::instance()->refresh();
 }

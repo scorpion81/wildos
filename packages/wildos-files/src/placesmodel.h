@@ -56,6 +56,16 @@ public:
     Q_INVOKABLE bool canPinAll(const QList<QUrl> &urls) const;
     Q_INVOKABLE void pinAt(const QList<QUrl> &urls, int position);
     Q_INVOKABLE void mount(const QString &udi);
+    // Whether a URL is a network folder Files can open through KIO
+    // (smb, sftp, fish, webdav, ftp, nfs), so its sidebar row can be
+    // renamed instead of showing the host or share folder.
+    Q_INVOKABLE bool isNetworkUrl(const QUrl &url) const;
+    // The custom display name set for a network drive, or empty when the
+    // name is generated as usual (share folder, then host).
+    Q_INVOKABLE QString driveDisplayName(const QUrl &url) const;
+    // Set or clear the custom display name for a network drive and refresh
+    // the sidebar so the new name shows right away.
+    Q_INVOKABLE void setDriveName(const QUrl &url, const QString &name);
 
 Q_SIGNALS:
     void revisionChanged();

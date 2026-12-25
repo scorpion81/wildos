@@ -1468,6 +1468,10 @@
             <translation>An Seitenleiste anheften</translation>
         </message>
         <message>
+            <source>Rename…</source>
+            <translation>Umbenennen…</translation>
+        </message>
+        <message>
             <source>New folder</source>
             <translation>Neuer Ordner</translation>
         </message>
@@ -2691,6 +2695,18 @@
             <translation>Ordner</translation>
         </message>
         <message>
+            <source>Display name (optional)</source>
+            <translation>Anzeigename (optional)</translation>
+        </message>
+        <message>
+            <source>Display name</source>
+            <translation>Anzeigename</translation>
+        </message>
+        <message>
+            <source>Leave empty to use the folder or host name</source>
+            <translation>Leer lassen, um Ordner- oder Hostname zu verwenden</translation>
+        </message>
+        <message>
             <source>It will show as %1</source>
             <translation>Wird als %1 angezeigt</translation>
         </message>
@@ -3200,6 +3216,33 @@
         <message>
             <source>Close</source>
             <translation>Schließen</translation>
+        </message>
+    </context>
+    <context>
+        <name>RenameDriveDialog</name>
+        <message>
+            <source>Rename network drive</source>
+            <translation>Netzlaufwerk umbenennen</translation>
+        </message>
+        <message>
+            <source>Choose a name for %1.</source>
+            <translation>Wählen Sie einen Namen für %1.</translation>
+        </message>
+        <message>
+            <source>Display name</source>
+            <translation>Anzeigename</translation>
+        </message>
+        <message>
+            <source>Leave empty to keep the generated name (share folder, or the host).</source>
+            <translation>Leer lassen, um den automatisch generierten Namen (Freigabeordner oder Host) zu behalten.</translation>
+        </message>
+        <message>
+            <source>Cancel</source>
+            <translation>Abbrechen</translation>
+        </message>
+        <message>
+            <source>Save</source>
+            <translation>Speichern</translation>
         </message>
     </context>
     <context>

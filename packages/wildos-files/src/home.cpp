@@ -274,9 +274,12 @@ Home::Result Home::load(const QStringList &favourites, const QStringList &pinned
     for (const QString &address : pinned) {
         const QUrl url(address);
         if (isNetwork(url)) {
+            // A custom name set through Files' rename wins over the folder
+            // or host name generated from the address.
+            const QString custom = Settings::instance()->driveDisplayName(url);
             const QString name = url.adjusted(QUrl::StripTrailingSlash).fileName();
-            result.quickAccess.append(tile(name.isEmpty() ? url.host() : name, url, QStringLiteral("folder-network,folder-remote,folder"),
-                                           url.host(), true, true));
+            result.quickAccess.append(tile(!custom.isEmpty() ? custom : (name.isEmpty() ? url.host() : name), url,
+                                           QStringLiteral("folder-network,folder-remote,folder"), url.host(), true, true));
             continue;
         }
         if (!url.isLocalFile()) {

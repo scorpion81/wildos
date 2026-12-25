@@ -2,6 +2,7 @@
 #include "regionlocale.h"
 #include "clouddrives.h"
 #include "driveformat.h"
+#include "settings.h"
 
 #include <algorithm>
 #include <QCoreApplication>
@@ -154,9 +155,13 @@ bool isNtfs(const QString &fsType)
 
 // A network drive by its share and server, as Windows names one:
 // "Media (nas)" for smb://nas/Media. Without an address, the folder it is
-// mounted on.
+// mounted on. A name set through Files' rename wins over all of these.
 QString shareName(const QUrl &url, const QString &mountPath)
 {
+    const QString custom = Settings::instance()->driveDisplayName(url);
+    if (!custom.isEmpty()) {
+        return custom;
+    }
     const QString share = url.path().section(QLatin1Char('/'), -1, -1, QString::SectionSkipEmpty);
     if (!share.isEmpty() && !url.host().isEmpty()) {
         return QCoreApplication::translate("Drives", "%1 (%2)").arg(share, url.host());

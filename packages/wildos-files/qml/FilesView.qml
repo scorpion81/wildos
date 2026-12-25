@@ -1077,6 +1077,9 @@ Item {
             } else if (PlacesModel.canPin(urls[0])) {
                 entries.push({ text: qsTr("Pin to sidebar"), icon: "pin", run: () => PlacesModel.pin(urls[0]) });
             }
+            if (PlacesModel.isNetworkUrl(urls[0])) {
+                entries.push({ text: qsTr("Rename…"), icon: "rename", run: () => renameDriveDialog.show(urls[0]) });
+            }
         }
         if (Home.canFavourite(urls)) {
             if (urls.every(u => Home.isFavourite(u))) {
@@ -1284,6 +1287,9 @@ Item {
             } else if (PlacesModel.canPin(f.url)) {
                 rows.push({ text: qsTr("Pin to sidebar"), icon: "pin", run: () => PlacesModel.pin(root.folder.url) });
             }
+            if (PlacesModel.isNetworkUrl(f.url)) {
+                rows.push({ text: qsTr("Rename…"), icon: "rename", run: () => renameDriveDialog.show(f.url) });
+            }
             rows.push({ text: qsTr("Properties"), icon: "properties", shortcut: qsTr("Alt+Enter"), run: () => root.properties([root.folder.url]) });
             if (local) {
                 addAppEntries(rows, [root.folder.url]);
@@ -1405,6 +1411,9 @@ Item {
             entries.push({ text: qsTr("Unpin from sidebar"), icon: "unpin", run: () => PlacesModel.unpin(url) });
         } else if (PlacesModel.canPin(url)) {
             entries.push({ text: qsTr("Pin to sidebar"), icon: "pin", run: () => PlacesModel.pin(url) });
+        }
+        if (PlacesModel.isNetworkUrl(url)) {
+            entries.push({ text: qsTr("Rename…"), icon: "rename", run: () => renameDriveDialog.show(url) });
         }
         if (local) {
             entries.push({ text: qsTr("Open in Terminal"), icon: "terminal", run: () => FileOps.openTerminal(url) });
@@ -2371,6 +2380,11 @@ Item {
         id: mapDriveDialog
         onClosed: root.focusContent()
         onMapped: address => root.folder.openUrl(address)
+    }
+
+    RenameDriveDialog {
+        id: renameDriveDialog
+        onClosed: root.focusContent()
     }
 
     CloudDriveDialog {
