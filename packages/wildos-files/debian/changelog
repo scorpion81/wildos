@@ -21,6 +21,16 @@ wildos-files (0.1.89) trixie; urgency=medium
     flag, mime type, icon) to
     ~/.local/share/wildos-files/network-diagnose.txt. This log goes
     away once the cause of the empty expansion is identified.
+  * Properties for a network folder no longer shows it as a file: the
+    URL probe without a stat refresh returned application/octet-stream
+    and "not a folder" for sftp:// and smb:// alike, so a folder with
+    no file extension is now shown as a folder. A stat refresh would
+    fix this properly but can fail on the network auth, so this is a
+    provisional fallback.
+  * The expansion diagnosis is expanded: a timeout event after 60
+    seconds without a result, and every job type's failure (not just
+    the simple job), so the empty expansion can be traced to auth,
+    reachability or a missing error event.
   * The mapped name shows in the address bar even when the connection
     hands the address back in another form — a trailing slash, a
     spelled-out default port, a differently cased server name — and a

@@ -30,12 +30,17 @@ namespace
 // Sidebar-Expansion für Netzwerk-Drives passiert, damit die leere
 // Expansion nachvollziehbar ist. Geht wieder, sobald die Ursache klar
 // ist und ein gezielter Fix gebaut wird.
-void logNetworkDiagnose(const QUrl &url, const QString &event)
+bool isNetworkScheme(const QUrl &url)
 {
     static const QStringList schemes{QStringLiteral("smb"), QStringLiteral("sftp"), QStringLiteral("fish"),
                                       QStringLiteral("webdav"), QStringLiteral("webdavs"), QStringLiteral("ftp"),
                                       QStringLiteral("nfs")};
-    if (!schemes.contains(url.scheme())) {
+    return schemes.contains(url.scheme());
+}
+
+void logNetworkDiagnose(const QUrl &url, const QString &event)
+{
+    if (!isNetworkScheme(url)) {
         return;
     }
     const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
@@ -45,6 +50,21 @@ void logNetworkDiagnose(const QUrl &url, const QString &event)
         const QString line = QDateTime::currentDateTime().toString(Qt::ISODate)
             + QStringLiteral("  ") + url.toString()
             + QStringLiteral("  ") + event;
+        out.write(line.toUtf8());
+    }
+}
+
+// Diagnose für Listungsfehler ohne verwertbare URL: Job-Typ-Name und
+// Fehler-Text kommen durch, damit wir sehen ob die Expansion an Auth,
+// Erreichbarkeit oder etwas anderem scheitert.
+void logNetworkDiagnoseRaw(const QString &event)
+{
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/wildos-files/network-diagnose.txt");
+    QFile out(path);
+    if (out.open(QIODevice::WriteOnly | QIODevice::Append)) {
+        const QString line = QDateTime::currentDateTime().toString(Qt::ISODate)
+            + QStringLiteral("  (ohne URL)  ") + event;
         out.write(line.toUtf8());
     }
 }
@@ -750,6 +770,18 @@ void FolderTree::startListening(Node *node)
     node->listening = true;
     const QUrl url = clean(node->url);
     logNetworkDiagnose(url, QStringLiteral("Tree-Listung gestartet"));
+    // Diagnose-Timeout: nach 60 Sekunden ohne Abschluss- oder
+    // Fehler-Event ist die Listung für diese URL hängen geblieben —
+    // das zeigt die leere Expansion eindeutig (Auth-Prompt ohne
+    // Antwort, Server nicht erreichbar, oder ein Job-Typ ohne
+    // Fehler-Event).
+    if (isNetworkScheme(url)) {
+        QTimer::singleShot(60000, this, [this, url]() {
+            if (m_listening.contains(url) && !m_complete.contains(url)) {
+                logNetworkDiagnose(url, QStringLiteral("Tree-Listung TIMEOUT (60s ohne Abschluss/Fehler)"));
+            }
+        });
+    }
     const bool held = m_open.contains(url);
     m_listening.insert(url, node);
     if (!held) {
@@ -1066,9 +1098,16 @@ void FolderTree::onClearDir(const QUrl &dir)
 void FolderTree::onJobError(KIO::Job *job)
 {
     // A folder that cannot be read counts as listed with nothing in it.
+    // Diagnose: Netzwerk-Listungsfehler für jeden Job-Typ loggen, nicht
+    // nur den SimpleJob — so sehen wir ob die Expansion an Auth,
+    // Erreichbarkeit oder etwas anderem scheitert.
+    const QString className = QString::fromUtf8(job->metaObject()->className());
     if (auto simple = qobject_cast<KIO::SimpleJob *>(job)) {
-        logNetworkDiagnose(simple->url(), QStringLiteral("Tree-Listung FEHLER: ") + job->errorString());
+        logNetworkDiagnose(simple->url(),
+                            QStringLiteral("Tree-Listung FEHLER [%1]: %2").arg(className, job->errorString()));
         onCompleted(simple->url());
+    } else {
+        logNetworkDiagnoseRaw(QStringLiteral("Tree-Listung FEHLER [%1]: %2").arg(className, job->errorString()));
     }
 }
 

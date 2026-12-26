@@ -25,12 +25,17 @@ namespace
 // Temporäre Diagnose: was die Properties-Logik für Netzwerk-Drives
 // ermittelt, damit die "Ordner werden als Datei angezeigt"-Symptomatik
 // nachvollziehbar ist. Geht wieder, sobald die Ursache klar ist.
-void logNetworkDiagnose(const QUrl &url, const QString &event)
+bool isNetworkScheme(const QUrl &url)
 {
     static const QStringList schemes{QStringLiteral("smb"), QStringLiteral("sftp"), QStringLiteral("fish"),
                                       QStringLiteral("webdav"), QStringLiteral("webdavs"), QStringLiteral("ftp"),
                                       QStringLiteral("nfs")};
-    if (!schemes.contains(url.scheme())) {
+    return schemes.contains(url.scheme());
+}
+
+void logNetworkDiagnose(const QUrl &url, const QString &event)
+{
+    if (!isNetworkScheme(url)) {
         return;
     }
     const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
@@ -121,15 +126,33 @@ void ItemInfo::reload()
         KFileItem item(url);
         const QMimeType mime = item.determineMimeType();
         m_isDir = item.isDir();
+        // Diagnose-Fallback: Für Netzwerk-URLs liefert die reine URL-Probe
+        // (KFileItem ohne Stat-Refresh) typischerweise application/octet-stream
+        // + isDir=false, auch für echte Ordner — verifiziert für sftp:// und
+        // smb://. Ohne eine Datei-Endung ist das vermutlich ein Ordner;
+        // dann zeigen wir "Ordner" statt "Datei". Der saubere Fix wäre ein
+        // Stat-Refresh, der aber an der Netzwerk-Auth scheitern kann.
+        bool networkFolderFallback = false;
+        if (!m_isDir && mime.name() == QLatin1String("application/octet-stream")
+            && isNetworkScheme(url)
+            && QMimeDatabase().suffixForFileName(m_fileName).isEmpty()) {
+            m_isDir = true;
+            networkFolderFallback = true;
+        }
         m_fileName = item.text();
         m_name = Format::visibleName(m_fileName, m_isDir, Settings::instance()->showExtensions());
         m_icon = item.iconName() + QLatin1Char(',') + (m_isDir ? QStringLiteral("folder") : mime.genericIconName());
-        m_type = Format::typeName(mime, m_isDir);
+        if (networkFolderFallback) {
+            m_type = QCoreApplication::translate("ItemInfo", "Ordner");
+        } else {
+            m_type = Format::typeName(mime, m_isDir);
+        }
         logNetworkDiagnose(url, QStringLiteral("Properties-Check: isDir=")
             + (m_isDir ? QStringLiteral("JA") : QStringLiteral("NEIN"))
             + QStringLiteral(" mime=") + (mime.name().isEmpty() ? QStringLiteral("(leer)") : mime.name())
-            + QStringLiteral(" icon=") + (item.iconName().isEmpty() ? QStringLiteral("(leer)") : item.iconName()));
-        if (!m_isDir) {
+            + QStringLiteral(" icon=") + (item.iconName().isEmpty() ? QStringLiteral("(leer)") : item.iconName())
+            + (networkFolderFallback ? QStringLiteral(" | Fallback: als Ordner angezeigt") : QStringLiteral("")));
+        if (!m_isDir && !networkFolderFallback) {
             m_type += QStringLiteral(" (.") + (QMimeDatabase().suffixForFileName(m_fileName).isEmpty() ? QFileInfo(m_fileName).suffix() : QMimeDatabase().suffixForFileName(m_fileName)) + QLatin1Char(')');
             if (m_type.endsWith(QStringLiteral(" (.)"))) {
                 m_type.chop(4);
