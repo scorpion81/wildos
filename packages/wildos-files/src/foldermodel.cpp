@@ -1438,26 +1438,13 @@ namespace
 // eine leere Liste zurück → das Chevron-Popup zeigte immer "Kein Ordner".
 // Jetzt werden Netzwerk-Orte via KIO gelistet, nach dem bewährten Sidebar-
 // Muster (0.1.90: Root mit Trailing-Slash öffnen, damit kein Redirect greift;
-// 0.1.92: Canonical-Match). Synchrone Listung mit Timeout + Diagnose-Logging
-// zeigt pro Chevron-Klick, ob sie abgeschlossen wird oder hängt.
+// 0.1.92: Canonical-Match). Synchrone Listung mit Timeout.
 bool isNetworkSchemeFolder(const QUrl &url)
 {
     static const QStringList schemes{QStringLiteral("smb"), QStringLiteral("sftp"), QStringLiteral("fish"),
                                       QStringLiteral("webdav"), QStringLiteral("webdavs"), QStringLiteral("ftp"),
                                       QStringLiteral("nfs")};
     return schemes.contains(url.scheme());
-}
-
-void logBreadcrumbDiagnose(const QUrl &url, const QString &event)
-{
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-        + QStringLiteral("/wildos-files/network-diagnose.txt");
-    QFile out(path);
-    if (out.open(QIODevice::WriteOnly | QIODevice::Append)) {
-        const QString line = QDateTime::currentDateTime().toString(Qt::ISODate)
-            + QStringLiteral("  ") + url.toString() + QStringLiteral("  ") + event;
-        out.write((line + QStringLiteral("\n")).toUtf8());
-    }
 }
 
 bool isSystemFolderName(const QString &name)
@@ -1475,7 +1462,6 @@ QVariantList breadcrumbNetworkFolders(const QUrl &url)
         // und die Item-Abfrage kommt leer zurück (bewährt: 0.1.90/0.1.92).
         listUrl.setPath(QStringLiteral("/"));
     }
-    logBreadcrumbDiagnose(listUrl, QStringLiteral("Breadcrumb-subfolders gestartet"));
     KCoreDirLister lister;
     lister.setAutoErrorHandlingEnabled(false);
     lister.setDirOnlyMode(true);
@@ -1487,25 +1473,17 @@ QVariantList breadcrumbNetworkFolders(const QUrl &url)
         finished = true;
         loop.quit();
     });
-    QObject::connect(&lister, &KCoreDirLister::jobError, [&](KIO::Job *job) {
-        logBreadcrumbDiagnose(listUrl, QStringLiteral("Breadcrumb-subfolders FEHLER [%1]: %2")
-                                           .arg(QString::fromUtf8(job->metaObject()->className()), job->errorString()));
+    QObject::connect(&lister, &KCoreDirLister::jobError, [&](KIO::Job *) {
         finished = true;
         loop.quit();
-    });
-    QObject::connect(&lister, &KCoreDirLister::redirection, [&](const QUrl &from, const QUrl &to) {
-        logBreadcrumbDiagnose(listUrl, QStringLiteral("Breadcrumb-subfolders Redirect: %1 → %2")
-                                       .arg(from.toString(), to.toString()));
     });
     lister.openUrl(listUrl, KCoreDirLister::Keep);
     QTimer::singleShot(5000, &loop, &QEventLoop::quit);
     loop.exec();
     if (!finished) {
-        logBreadcrumbDiagnose(listUrl, QStringLiteral("Breadcrumb-subfolders TIMEOUT (5s ohne Abschluss/Fehler)"));
         return list;
     }
     const KFileItemList items = lister.itemsForDir(listUrl);
-    logBreadcrumbDiagnose(listUrl, QStringLiteral("Breadcrumb-subfolders: %1 Einträge gelistet").arg(items.size()));
     for (const KFileItem &item : items) {
         if (!item.isDir() || isSystemFolderName(item.text())) {
             continue;

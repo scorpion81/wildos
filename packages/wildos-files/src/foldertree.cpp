@@ -26,49 +26,12 @@
 
 namespace
 {
-// Temporäre Diagnose für die Netzwerk-Verzeichnis-Listung: was bei der
-// Sidebar-Expansion für Netzwerk-Drives passiert, damit die leere
-// Expansion nachvollziehbar ist. Geht wieder, sobald die Ursache klar
-// ist und ein gezielter Fix gebaut wird.
 bool isNetworkScheme(const QUrl &url)
 {
     static const QStringList schemes{QStringLiteral("smb"), QStringLiteral("sftp"), QStringLiteral("fish"),
                                       QStringLiteral("webdav"), QStringLiteral("webdavs"), QStringLiteral("ftp"),
                                       QStringLiteral("nfs")};
     return schemes.contains(url.scheme());
-}
-
-void logNetworkDiagnose(const QUrl &url, const QString &event)
-{
-    if (!isNetworkScheme(url)) {
-        return;
-    }
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-        + QStringLiteral("/wildos-files/network-diagnose.txt");
-    QFile out(path);
-    if (out.open(QIODevice::WriteOnly | QIODevice::Append)) {
-        const QString line = QDateTime::currentDateTime().toString(Qt::ISODate)
-            + QStringLiteral("  ") + url.toString()
-            + QStringLiteral("  ") + event;
-        // Diagnose-Log-Bug-Fix: Einträge wurden bisher ohne Newline geschrieben
-        // und landeten alle in einer Zeile — damit das Log parsebar ist.
-        out.write((line + QStringLiteral("\n")).toUtf8());
-    }
-}
-
-// Diagnose für Listungsfehler ohne verwertbare URL: Job-Typ-Name und
-// Fehler-Text kommen durch, damit wir sehen ob die Expansion an Auth,
-// Erreichbarkeit oder etwas anderem scheitert.
-void logNetworkDiagnoseRaw(const QString &event)
-{
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-        + QStringLiteral("/wildos-files/network-diagnose.txt");
-    QFile out(path);
-    if (out.open(QIODevice::WriteOnly | QIODevice::Append)) {
-        const QString line = QDateTime::currentDateTime().toString(Qt::ISODate)
-            + QStringLiteral("  (ohne URL)  ") + event;
-        out.write((line + QStringLiteral("\n")).toUtf8());
-    }
 }
 
 const QString desktopRootKey = QStringLiteral("desktop-root|");
@@ -206,11 +169,6 @@ FolderTree::FolderTree(QObject *parent)
     connect(m_lister, &KCoreDirLister::refreshItems, this, &FolderTree::onRefreshItems);
     connect(m_lister, &KCoreDirLister::listingDirCompleted, this, &FolderTree::onCompleted);
     connect(m_lister, &KCoreDirLister::clearDir, this, &FolderTree::onClearDir);
-    // Diagnose v3: Redirects wurden bisher gar nicht geloggt (kein Handler).
-    // Raw-Logging zeigt, ob die Root-Listung überhaupt umgeleitet wird.
-    connect(m_lister, &KCoreDirLister::redirection, this, [this](const QUrl &from, const QUrl &to) {
-        logNetworkDiagnose(from, QStringLiteral("Tree-Redirect: von=%1  nach=%2").arg(from.toString(), to.toString()));
-    });
     connect(m_lister, &KCoreDirLister::jobError, this, &FolderTree::onJobError);
 
     m_checkTimer.setSingleShot(true);
@@ -803,52 +761,7 @@ void FolderTree::startListening(Node *node)
     if (isNetworkScheme(listUrl) && listUrl.path().isEmpty()) {
         listUrl.setPath(QStringLiteral("/"));
     }
-    logNetworkDiagnose(listUrl, QStringLiteral("Tree-Listung gestartet"));
-    // Diagnose-Timeout: nach 60 Sekunden ohne Abschluss- oder
-    // Fehler-Event ist die Listung für diese URL hängen geblieben —
-    // das zeigt die leere Expansion eindeutig (Auth-Prompt ohne
-    // Antwort, Server nicht erreichbar, oder ein Job-Typ ohne
-    // Fehler-Event).
-    if (isNetworkScheme(listUrl)) {
-        // Diagnose v3: Nach 60s den vollständigen State-Snapshot loggen
-        // (nicht nur bei Timeout) — pro Klick-Zyklus sieht man, ob die
-        // Listung hängt, abgeschlossen ist, oder der Node vor +60s schon
-        // freigegeben wurde (m_listening=NEIN).
-        QTimer::singleShot(60000, this, [this, cleanUrl]() {
-            const bool inListening = m_listening.contains(cleanUrl);
-            bool inComplete = m_complete.contains(cleanUrl);
-            if (!inComplete) {
-                // Canonical-Fallback 0.1.92: m_complete-Einträge können in
-                // anderer Form (Slash/case) vorliegen als der cleanUrl-Key.
-                const QString canon = canonicalKey(cleanUrl);
-                for (const QUrl &key : m_complete) {
-                    if (canonicalKey(key) == canon) {
-                        inComplete = true;
-                        break;
-                    }
-                }
-            }
-            const bool inOpen = m_open.contains(cleanUrl);
-            const QString result = inListening && !inComplete
-                ? QStringLiteral("  --> TIMEOUT: Listung hängt ohne Abschluss/Fehler")
-                : QStringLiteral("  --> kein Timeout");
-            logNetworkDiagnose(cleanUrl, QStringLiteral("Tree-Check+60s: m_listening=%1  m_complete=%2  m_open=%3%4")
-                                             .arg(inListening ? QStringLiteral("JA") : QStringLiteral("NEIN"))
-                                             .arg(inComplete ? QStringLiteral("JA") : QStringLiteral("NEIN"))
-                                             .arg(inOpen ? QStringLiteral("JA") : QStringLiteral("NEIN"))
-                                             .arg(result));
-        });
-    }
     const bool held = m_open.contains(cleanUrl);
-    if (isNetworkScheme(listUrl)) {
-        // Diagnose v3: Start-State loggen — held-Branch (kein frischer
-        // openUrl, nur itemsForDir aus bestehenden Listungsdaten) vs.
-        // frischer openUrl. Zeigt ob die Expansion überhaupt senden wollte.
-        logNetworkDiagnose(listUrl, QStringLiteral("Tree-Start-State: held=%1  m_complete=%2  openUrl-gesendet=%3")
-                                       .arg(held ? QStringLiteral("JA") : QStringLiteral("NEIN"))
-                                       .arg(m_complete.contains(cleanUrl) ? QStringLiteral("JA") : QStringLiteral("NEIN"))
-                                       .arg(held ? QStringLiteral("NEIN") : QStringLiteral("JA")));
-    }
     m_listening.insert(cleanUrl, node);
     if (!held) {
         m_open.insert(cleanUrl);
@@ -857,11 +770,6 @@ void FolderTree::startListening(Node *node)
     }
     // Already listed for another row, or for the tree this one replaced.
     const KFileItemList items = m_lister->itemsForDir(listUrl);
-    if (isNetworkScheme(listUrl)) {
-        logNetworkDiagnose(listUrl, QStringLiteral("Tree-held-Branch: itemsForDir=%1  m_complete=%2")
-                                       .arg(items.size())
-                                       .arg(m_complete.contains(cleanUrl) ? QStringLiteral("JA") : QStringLiteral("NEIN")));
-    }
     for (const KFileItem &item : items) {
         insertFolder(node, item);
     }
@@ -1064,7 +972,6 @@ void FolderTree::onItemsAdded(const QUrl &dir, const KFileItemList &items)
     // den cleanUrl-Key …/ ohne Slash → Items still verworfen → leere
     // Expansion trotz gelieferter Daten. Canonical-Match als Fallback.
     QList<Node *> nodes = m_listening.values(clean(dir));
-    const bool cleanMatched = !nodes.isEmpty();
     const QString canon = canonicalKey(dir);
     if (nodes.isEmpty() && isNetworkScheme(dir)) {
         for (auto it = m_listening.cbegin(); it != m_listening.cend(); ++it) {
@@ -1072,11 +979,6 @@ void FolderTree::onItemsAdded(const QUrl &dir, const KFileItemList &items)
                 nodes.append(it.value());
             }
         }
-    }
-    if (isNetworkScheme(dir)) {
-        logNetworkDiagnose(dir, QStringLiteral("Tree-ItemsAdded-v2: dir=%1  clean=%2  canonical=%3  gematchte-Nodes=%4  cleanMatch=%5")
-                                     .arg(dir.toString()).arg(clean(dir).toString()).arg(canon)
-                                     .arg(nodes.size()).arg(cleanMatched ? QStringLiteral("JA") : QStringLiteral("NEIN")));
     }
     for (Node *node : nodes) {
         for (const KFileItem &item : items) {
@@ -1171,17 +1073,10 @@ void FolderTree::onCompleted(const QUrl &dir)
             }
         }
     }
-    if (isNetworkScheme(dir)) {
-        logNetworkDiagnose(dir, QStringLiteral("Tree-Completion-RAW-v2: dir=%1  clean=%2  canonical=%3  cleanMatch=%4  canonicalMatch=%5")
-                                     .arg(dir.toString()).arg(url.toString()).arg(canon)
-                                     .arg(cleanMatch ? QStringLiteral("JA") : QStringLiteral("NEIN"))
-                                     .arg(canonicalMatch ? QStringLiteral("JA") : QStringLiteral("NEIN")));
-    }
     if (!cleanMatch && !canonicalMatch) {
         return;
     }
     m_complete.insert(url);
-    logNetworkDiagnose(url, QStringLiteral("Tree-Listung abgeschlossen (%1-Match)").arg(cleanMatch ? QStringLiteral("clean") : QStringLiteral("canonical")));
     QList<Node *> nodes = m_listening.values(url);
     if (nodes.isEmpty() && canonicalMatch) {
         for (auto it = m_listening.cbegin(); it != m_listening.cend(); ++it) {
@@ -1216,16 +1111,8 @@ void FolderTree::onClearDir(const QUrl &dir)
 void FolderTree::onJobError(KIO::Job *job)
 {
     // A folder that cannot be read counts as listed with nothing in it.
-    // Diagnose: Netzwerk-Listungsfehler für jeden Job-Typ loggen, nicht
-    // nur den SimpleJob — so sehen wir ob die Expansion an Auth,
-    // Erreichbarkeit oder etwas anderem scheitert.
-    const QString className = QString::fromUtf8(job->metaObject()->className());
     if (auto simple = qobject_cast<KIO::SimpleJob *>(job)) {
-        logNetworkDiagnose(simple->url(),
-                            QStringLiteral("Tree-Listung FEHLER [%1]: %2").arg(className, job->errorString()));
         onCompleted(simple->url());
-    } else {
-        logNetworkDiagnoseRaw(QStringLiteral("Tree-Listung FEHLER [%1]: %2").arg(className, job->errorString()));
     }
 }
 

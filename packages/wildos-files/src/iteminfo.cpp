@@ -22,31 +22,12 @@
 
 namespace
 {
-// Temporäre Diagnose: was die Properties-Logik für Netzwerk-Drives
-// ermittelt, damit die "Ordner werden als Datei angezeigt"-Symptomatik
-// nachvollziehbar ist. Geht wieder, sobald die Ursache klar ist.
 bool isNetworkScheme(const QUrl &url)
 {
     static const QStringList schemes{QStringLiteral("smb"), QStringLiteral("sftp"), QStringLiteral("fish"),
                                       QStringLiteral("webdav"), QStringLiteral("webdavs"), QStringLiteral("ftp"),
                                       QStringLiteral("nfs")};
     return schemes.contains(url.scheme());
-}
-
-void logNetworkDiagnose(const QUrl &url, const QString &event)
-{
-    if (!isNetworkScheme(url)) {
-        return;
-    }
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-        + QStringLiteral("/wildos-files/network-diagnose.txt");
-    QFile out(path);
-    if (out.open(QIODevice::WriteOnly | QIODevice::Append)) {
-        const QString line = QDateTime::currentDateTime().toString(Qt::ISODate)
-            + QStringLiteral("  ") + url.toString()
-            + QStringLiteral("  ") + event;
-        out.write(line.toUtf8());
-    }
 }
 
 QString friendlyFolder(const QString &path)
@@ -147,11 +128,6 @@ void ItemInfo::reload()
         } else {
             m_type = Format::typeName(mime, m_isDir);
         }
-        logNetworkDiagnose(url, QStringLiteral("Properties-Check: isDir=")
-            + (m_isDir ? QStringLiteral("JA") : QStringLiteral("NEIN"))
-            + QStringLiteral(" mime=") + (mime.name().isEmpty() ? QStringLiteral("(leer)") : mime.name())
-            + QStringLiteral(" icon=") + (item.iconName().isEmpty() ? QStringLiteral("(leer)") : item.iconName())
-            + (networkFolderFallback ? QStringLiteral(" | Fallback: als Ordner angezeigt") : QStringLiteral("")));
         if (!m_isDir && !networkFolderFallback) {
             m_type += QStringLiteral(" (.") + (QMimeDatabase().suffixForFileName(m_fileName).isEmpty() ? QFileInfo(m_fileName).suffix() : QMimeDatabase().suffixForFileName(m_fileName)) + QLatin1Char(')');
             if (m_type.endsWith(QStringLiteral(" (.)"))) {
