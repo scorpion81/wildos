@@ -17,11 +17,15 @@
 #include <KFileMetaData/ExtractorCollection>
 #include <KFileMetaData/Properties>
 #include <KFileMetaData/SimpleExtractionResult>
+#include <KIO/Job>
 #include <KIO/ListJob>
 #include <KIO/PreviewJob>
 #include <KIO/UDSEntry>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
+#include <QEventLoop>
+#include <QTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontMetricsF>
@@ -1429,6 +1433,91 @@ void FolderModel::navigate(const QUrl &target, bool record, bool hostFound)
 
 namespace
 {
+// Breadcrumb-subfolders-Fix 0.1.93: subfolders() listete bisher nur lokale
+// Pfade via QDir::entryList — für Netzwerk-URLs (sftp://…/smb://…) kam immer
+// eine leere Liste zurück → das Chevron-Popup zeigte immer "Kein Ordner".
+// Jetzt werden Netzwerk-Orte via KIO gelistet, nach dem bewährten Sidebar-
+// Muster (0.1.90: Root mit Trailing-Slash öffnen, damit kein Redirect greift;
+// 0.1.92: Canonical-Match). Synchrone Listung mit Timeout + Diagnose-Logging
+// zeigt pro Chevron-Klick, ob sie abgeschlossen wird oder hängt.
+bool isNetworkSchemeFolder(const QUrl &url)
+{
+    static const QStringList schemes{QStringLiteral("smb"), QStringLiteral("sftp"), QStringLiteral("fish"),
+                                      QStringLiteral("webdav"), QStringLiteral("webdavs"), QStringLiteral("ftp"),
+                                      QStringLiteral("nfs")};
+    return schemes.contains(url.scheme());
+}
+
+void logBreadcrumbDiagnose(const QUrl &url, const QString &event)
+{
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/wildos-files/network-diagnose.txt");
+    QFile out(path);
+    if (out.open(QIODevice::WriteOnly | QIODevice::Append)) {
+        const QString line = QDateTime::currentDateTime().toString(Qt::ISODate)
+            + QStringLiteral("  ") + url.toString() + QStringLiteral("  ") + event;
+        out.write((line + QStringLiteral("\n")).toUtf8());
+    }
+}
+
+bool isSystemFolderName(const QString &name)
+{
+    static const QStringList names{QStringLiteral("$RECYCLE.BIN"), QStringLiteral("System Volume Information"), QStringLiteral("lost+found")};
+    return names.contains(name, Qt::CaseInsensitive);
+}
+
+QVariantList breadcrumbNetworkFolders(const QUrl &url)
+{
+    QVariantList list;
+    QUrl listUrl = url;
+    if (listUrl.path().isEmpty()) {
+        // Root-URL mit Trailing-Slash öffnen: ohne Slash greift ein KIO-Redirect
+        // und die Item-Abfrage kommt leer zurück (bewährt: 0.1.90/0.1.92).
+        listUrl.setPath(QStringLiteral("/"));
+    }
+    logBreadcrumbDiagnose(listUrl, QStringLiteral("Breadcrumb-subfolders gestartet"));
+    KCoreDirLister lister;
+    lister.setAutoErrorHandlingEnabled(false);
+    lister.setDirOnlyMode(true);
+    lister.setDelayedMimeTypes(true);
+    lister.setShowHiddenFiles(Settings::instance()->showHidden());
+    QEventLoop loop;
+    bool finished = false;
+    QObject::connect(&lister, &KCoreDirLister::listingDirCompleted, [&](const QUrl &) {
+        finished = true;
+        loop.quit();
+    });
+    QObject::connect(&lister, &KCoreDirLister::jobError, [&](KIO::Job *job) {
+        logBreadcrumbDiagnose(listUrl, QStringLiteral("Breadcrumb-subfolders FEHLER [%1]: %2")
+                                           .arg(QString::fromUtf8(job->metaObject()->className()), job->errorString()));
+        finished = true;
+        loop.quit();
+    });
+    QObject::connect(&lister, &KCoreDirLister::redirection, [&](const QUrl &from, const QUrl &to) {
+        logBreadcrumbDiagnose(listUrl, QStringLiteral("Breadcrumb-subfolders Redirect: %1 → %2")
+                                       .arg(from.toString(), to.toString()));
+    });
+    lister.openUrl(listUrl, KCoreDirLister::Keep);
+    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    loop.exec();
+    if (!finished) {
+        logBreadcrumbDiagnose(listUrl, QStringLiteral("Breadcrumb-subfolders TIMEOUT (5s ohne Abschluss/Fehler)"));
+        return list;
+    }
+    const KFileItemList items = lister.itemsForDir(listUrl);
+    logBreadcrumbDiagnose(listUrl, QStringLiteral("Breadcrumb-subfolders: %1 Einträge gelistet").arg(items.size()));
+    for (const KFileItem &item : items) {
+        if (!item.isDir() || isSystemFolderName(item.text())) {
+            continue;
+        }
+        if (list.size() >= 40) {
+            break;
+        }
+        list.append(QVariantMap{{QStringLiteral("name"), item.text()}, {QStringLiteral("url"), item.url()}});
+    }
+    return list;
+}
+
 bool resolves(const QByteArray &name)
 {
     addrinfo hints{};
@@ -2767,6 +2856,13 @@ QVariantList FolderModel::subfolders(const QUrl &url) const
             }
         }
         return list;
+    }
+    if (isNetworkSchemeFolder(url)) {
+        // Netzwerk-Ort (sftp://…/smb://…) via KIO listen — subfolders() nutzte
+        // bisher nur QDir::entryList für lokale Pfade → für Netzwerk immer leer
+        // → das Chevron-Popup zeigte immer "Kein Ordner". Bewährtes Sidebar-Muster:
+        // Root mit Trailing-Slash öffnen (kein Redirect), dirOnlyMode, Timeout.
+        return breadcrumbNetworkFolders(url);
     }
     if (!url.isLocalFile()) {
         return list;

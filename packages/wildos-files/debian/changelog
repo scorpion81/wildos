@@ -1,3 +1,15 @@
+wildos-files (0.1.93) trixie; urgency=medium
+
+  * Fixed the breadcrumb chevron popups showing "No folders inside" for every
+    network place: FolderModel::subfolders() only listed local paths via
+    QDir::entryList, so sftp:// and smb:// URLs always came back empty. They
+    are now listed through KIO, following the proven sidebar pattern (root
+    opened with a trailing slash so no redirect fires, dir-only mode). A
+    5-second timeout plus diagnosis logging shows per chevron click whether
+    the listing completes or hangs.
+
+ -- Martin <martin@wildos.local>  Sat, 26 Dec 2026 15:45:00 +0100
+
 wildos-files (0.1.92) trixie; urgency=medium
 
   * Root cause of the silent SFTP root-expansion hang found and fixed: the
