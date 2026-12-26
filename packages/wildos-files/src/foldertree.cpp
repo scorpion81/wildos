@@ -24,6 +24,14 @@
 
 namespace
 {
+bool isNetworkScheme(const QUrl &url)
+{
+    static const QStringList schemes{QStringLiteral("smb"), QStringLiteral("sftp"), QStringLiteral("fish"),
+                                      QStringLiteral("webdav"), QStringLiteral("webdavs"), QStringLiteral("ftp"),
+                                      QStringLiteral("nfs")};
+    return schemes.contains(url.scheme());
+}
+
 const QString desktopRootKey = QStringLiteral("desktop-root|");
 
 // What this session has opened in the navigation pane, shared by every
@@ -37,6 +45,21 @@ QSet<QString> &expandedKeys()
 QUrl clean(const QUrl &url)
 {
     return url.adjusted(QUrl::StripTrailingSlash);
+}
+
+// Canonical form for URL matching: the listing callbacks can deliver a
+// folder with a trailing slash while the dedup keys were stored without
+// one (clean()), so a plain compare misses and the delivered items are
+// silently dropped, leaving the expansion empty until the timeout.
+// Stripping trailing slashes and comparing case-insensitively makes both
+// sides equal regardless of how KIO forms the URL.
+QString canonicalKey(const QUrl &url)
+{
+    QString s = url.adjusted(QUrl::StripTrailingSlash).toString();
+    while (s.endsWith(QStringLiteral("/"))) {
+        s.chop(1);
+    }
+    return s.toLower();
 }
 
 bool sameUrl(const QUrl &a, const QUrl &b)
@@ -723,20 +746,31 @@ void FolderTree::startListening(Node *node)
         return;
     }
     node->listening = true;
-    const QUrl url = clean(node->url);
-    const bool held = m_open.contains(url);
-    m_listening.insert(url, node);
+    const QUrl cleanUrl = clean(node->url);
+    // A network root URL without a trailing slash gets redirected by KIO,
+    // and itemsForDir() queried with the original form then returns zero
+    // items even though the redirect target holds the content. Opening with
+    // an explicit trailing slash avoids the redirect. The dedup keys stay on
+    // the clean() form so onCompleted/onItemsAdded (which compare against
+    // clean(dir)) keep matching; canonicalKey() covers the case where the
+    // forms still diverge.
+    QUrl listUrl = cleanUrl;
+    if (isNetworkScheme(listUrl) && listUrl.path().isEmpty()) {
+        listUrl.setPath(QStringLiteral("/"));
+    }
+    const bool held = m_open.contains(cleanUrl);
+    m_listening.insert(cleanUrl, node);
     if (!held) {
-        m_open.insert(url);
-        m_lister->openUrl(url, KCoreDirLister::Keep);
+        m_open.insert(cleanUrl);
+        m_lister->openUrl(listUrl, KCoreDirLister::Keep);
         return;
     }
     // Already listed for another row, or for the tree this one replaced.
-    const KFileItemList items = m_lister->itemsForDir(url);
+    const KFileItemList items = m_lister->itemsForDir(listUrl);
     for (const KFileItem &item : items) {
         insertFolder(node, item);
     }
-    if (m_complete.contains(url)) {
+    if (m_complete.contains(cleanUrl)) {
         node->listed = true;
         settle(node);
     }
@@ -930,7 +964,19 @@ void FolderTree::applySubfolders(const QHash<QUrl, bool> &found)
 
 void FolderTree::onItemsAdded(const QUrl &dir, const KFileItemList &items)
 {
-    const QList<Node *> nodes = m_listening.values(clean(dir));
+    // Fallback for URL form mismatches: when the clean() compare finds no
+    // listening node for the callback's folder, retry on the canonical form
+    // (trailing slashes stripped, case-insensitive) so delivered items are
+    // not silently dropped.
+    QList<Node *> nodes = m_listening.values(clean(dir));
+    const QString canon = canonicalKey(dir);
+    if (nodes.isEmpty() && isNetworkScheme(dir)) {
+        for (auto it = m_listening.cbegin(); it != m_listening.cend(); ++it) {
+            if (canonicalKey(it.key()) == canon) {
+                nodes.append(it.value());
+            }
+        }
+    }
     for (Node *node : nodes) {
         for (const KFileItem &item : items) {
             insertFolder(node, item);
@@ -1008,11 +1054,32 @@ void FolderTree::onRefreshItems(const QList<QPair<KFileItem, KFileItem>> &items)
 void FolderTree::onCompleted(const QUrl &dir)
 {
     const QUrl url = clean(dir);
-    if (!m_open.contains(url)) {
+    // Same canonical fallback as onItemsAdded(): if the clean() compare
+    // misses, match on the canonical form so the completion is not lost
+    // and the expansion settles instead of timing out empty.
+    const QString canon = canonicalKey(dir);
+    const bool cleanMatch = m_open.contains(url);
+    bool canonicalMatch = cleanMatch;
+    if (!cleanMatch && isNetworkScheme(dir)) {
+        for (const QUrl &key : m_open) {
+            if (canonicalKey(key) == canon) {
+                canonicalMatch = true;
+                break;
+            }
+        }
+    }
+    if (!cleanMatch && !canonicalMatch) {
         return;
     }
     m_complete.insert(url);
-    const QList<Node *> nodes = m_listening.values(url);
+    QList<Node *> nodes = m_listening.values(url);
+    if (nodes.isEmpty() && canonicalMatch) {
+        for (auto it = m_listening.cbegin(); it != m_listening.cend(); ++it) {
+            if (canonicalKey(it.key()) == canon) {
+                nodes.append(it.value());
+            }
+        }
+    }
     for (Node *node : nodes) {
         node->listed = true;
         settle(node);

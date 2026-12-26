@@ -20,6 +20,14 @@
 
 namespace
 {
+bool isNetworkScheme(const QUrl &url)
+{
+    static const QStringList schemes{QStringLiteral("smb"), QStringLiteral("sftp"), QStringLiteral("fish"),
+                                      QStringLiteral("webdav"), QStringLiteral("webdavs"), QStringLiteral("ftp"),
+                                      QStringLiteral("nfs")};
+    return schemes.contains(url.scheme());
+}
+
 QString friendlyFolder(const QString &path)
 {
     const QString home = QDir::homePath();
@@ -98,10 +106,27 @@ void ItemInfo::reload()
         const QMimeType mime = item.determineMimeType();
         m_isDir = item.isDir();
         m_fileName = item.text();
+        // Fallback for network URLs: a plain URL probe (KFileItem without a
+        // stat refresh) typically reports application/octet-stream and
+        // isDir=false even for real folders (verified for sftp:// and
+        // smb://). With no file extension that is likely a folder, so show
+        // "Folder" instead of "File". A proper stat refresh would be cleaner
+        // but can fail on the network's authentication.
+        bool networkFolderFallback = false;
+        if (!m_isDir && mime.name() == QLatin1String("application/octet-stream")
+            && isNetworkScheme(url)
+            && QMimeDatabase().suffixForFileName(m_fileName).isEmpty()) {
+            m_isDir = true;
+            networkFolderFallback = true;
+        }
         m_name = Format::visibleName(m_fileName, m_isDir, Settings::instance()->showExtensions());
         m_icon = item.iconName() + QLatin1Char(',') + (m_isDir ? QStringLiteral("folder") : mime.genericIconName());
-        m_type = Format::typeName(mime, m_isDir);
-        if (!m_isDir) {
+        if (networkFolderFallback) {
+            m_type = QCoreApplication::translate("ItemInfo", "Folder");
+        } else {
+            m_type = Format::typeName(mime, m_isDir);
+        }
+        if (!m_isDir && !networkFolderFallback) {
             m_type += QStringLiteral(" (.") + (QMimeDatabase().suffixForFileName(m_fileName).isEmpty() ? QFileInfo(m_fileName).suffix() : QMimeDatabase().suffixForFileName(m_fileName)) + QLatin1Char(')');
             if (m_type.endsWith(QStringLiteral(" (.)"))) {
                 m_type.chop(4);

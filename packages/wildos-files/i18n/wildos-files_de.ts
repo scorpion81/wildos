@@ -537,8 +537,8 @@
             <translation>Netzwerk</translation>
         </message>
         <message>
-            <source>Type the address as \\computer\folder, such as \\nas\Media</source>
-            <translation>Geben Sie die Adresse als \\computer\folder ein, zum Beispiel \\nas\Media</translation>
+            <source>Type the address as \\computer\folder, such as \\nas\Media, or as a URL like sftp://server, webdav://server/path, webdavs://server/path or ftp://server</source>
+            <translation>Geben Sie die Adresse als \\computer\folder ein, zum Beispiel \\nas\Media, oder als eine URL wie sftp://server, webdav://server/pfad, webdavs://server/pfad oder ftp://server</translation>
         </message>
         <message>
             <source>Disc image</source>
@@ -2640,6 +2640,10 @@
         </message>
         <message>
             <source>Folders</source>
+            <translation>Ordner</translation>
+        </message>
+        <message>
+            <source>Folder</source>
             <translation>Ordner</translation>
         </message>
         <message>

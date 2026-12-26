@@ -18,15 +18,18 @@
 #include <KFileMetaData/ExtractorCollection>
 #include <KFileMetaData/Properties>
 #include <KFileMetaData/SimpleExtractionResult>
+#include <KIO/Job>
 #include <KIO/ListJob>
 #include <KIO/PreviewJob>
 #include <KIO/UDSEntry>
 #include <QCoreApplication>
+#include <QEventLoop>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontMetricsF>
 #include <QHash>
+#include <QIcon>
 #include <QImageReader>
 #include <QLocale>
 #include <QMimeDatabase>
@@ -579,6 +582,19 @@ QString FolderModel::iconName() const
                 return drive.themeIcon;
             }
         }
+    }
+    // A network drive read as a server, as the mapped SMB drives do; a
+    // missing theme icon falls back to the plain folder. Without this a
+    // sftp:// address showed the folder icon while smb:// showed the
+    // server icon, because only the local mount path reached the check
+    // above.
+    static const QStringList networkSchemes{QStringLiteral("smb"), QStringLiteral("sftp"), QStringLiteral("fish"),
+                                             QStringLiteral("webdav"), QStringLiteral("webdavs"), QStringLiteral("ftp"),
+                                             QStringLiteral("nfs")};
+    if (networkSchemes.contains(m_url.scheme())) {
+        return QIcon::hasThemeIcon(QStringLiteral("network-server"))
+            ? QStringLiteral("network-server")
+            : QStringLiteral("folder");
     }
     return QStringLiteral("folder");
 }
@@ -1427,6 +1443,67 @@ void FolderModel::checkServer(const QUrl &url)
     connect(socket, &QTcpSocket::errorOccurred, this, failed);
     QTimer::singleShot(4000, socket, failed);
     socket->connectToHost(server.address, 445);
+}
+
+// The breadcrumb chevron on a network location lists its folders through
+// KIO, following the pattern the sidebar uses: the root opened with a
+// trailing slash so no redirect intervenes, directory-only mode, and a
+// timeout so a slow share cannot block the window.
+bool isNetworkSchemeFolder(const QUrl &url)
+{
+    static const QStringList schemes{QStringLiteral("smb"), QStringLiteral("sftp"), QStringLiteral("fish"),
+                                      QStringLiteral("webdav"), QStringLiteral("webdavs"), QStringLiteral("ftp"),
+                                      QStringLiteral("nfs")};
+    return schemes.contains(url.scheme());
+}
+
+bool isSystemFolderName(const QString &name)
+{
+    static const QStringList names{QStringLiteral("$RECYCLE.BIN"), QStringLiteral("System Volume Information"), QStringLiteral("lost+found")};
+    return names.contains(name, Qt::CaseInsensitive);
+}
+
+QVariantList breadcrumbNetworkFolders(const QUrl &url)
+{
+    QVariantList list;
+    QUrl listUrl = url;
+    if (listUrl.path().isEmpty()) {
+        // Open the root with a trailing slash: without it a KIO redirect
+        // kicks in and the item query comes back empty.
+        listUrl.setPath(QStringLiteral("/"));
+    }
+    KCoreDirLister lister;
+    lister.setAutoErrorHandlingEnabled(false);
+    lister.setDirOnlyMode(true);
+    lister.setDelayedMimeTypes(true);
+    lister.setShowHiddenFiles(Settings::instance()->showHidden());
+    QEventLoop loop;
+    bool finished = false;
+    QObject::connect(&lister, &KCoreDirLister::listingDirCompleted, [&](const QUrl &) {
+        finished = true;
+        loop.quit();
+    });
+    QObject::connect(&lister, &KCoreDirLister::jobError, [&](KIO::Job *) {
+        finished = true;
+        loop.quit();
+    });
+    lister.openUrl(listUrl, KCoreDirLister::Keep);
+    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    loop.exec();
+    if (!finished) {
+        return list;
+    }
+    const KFileItemList items = lister.itemsForDir(listUrl);
+    for (const KFileItem &item : items) {
+        if (!item.isDir() || isSystemFolderName(item.text())) {
+            continue;
+        }
+        if (list.size() >= 40) {
+            break;
+        }
+        list.append(QVariantMap{{QStringLiteral("name"), item.text()}, {QStringLiteral("url"), item.url()}});
+    }
+    return list;
 }
 
 namespace
@@ -2779,10 +2856,26 @@ QVariantList FolderModel::subfolders(const QUrl &url) const
         const auto drives = Drives::instance()->list();
         for (const Drive &drive : drives) {
             if (drive.mounted) {
-                list.append(QVariantMap{{QStringLiteral("name"), drive.name}, {QStringLiteral("url"), QUrl::fromLocalFile(drive.mountPath)}});
+                // A drive mapped over sftp:// has no local mountPath (drives.cpp
+                // fills it only for SMB folder shares), so QUrl::fromLocalFile()
+                // would hand navigate() an empty URL that it silently rejects:
+                // no landing, no error. Use the drive's real address instead,
+                // the same form the address bar uses.
+                const QUrl navUrl = drive.mountPath.isEmpty() ? drive.url : QUrl::fromLocalFile(drive.mountPath);
+                if (!navUrl.isEmpty()) {
+                    list.append(QVariantMap{{QStringLiteral("name"), drive.name}, {QStringLiteral("url"), navUrl}});
+                }
             }
         }
         return list;
+    }
+    if (isNetworkSchemeFolder(url)) {
+        // The chevron popup listed only local folders via QDir::entryList, so
+        // a network location always came back empty ("No folders"). List
+        // network places through KIO instead, following the proven sidebar
+        // pattern: root opened with a trailing slash, directory-only, with a
+        // timeout so a slow share cannot block the window.
+        return breadcrumbNetworkFolders(url);
     }
     if (!url.isLocalFile()) {
         return list;
