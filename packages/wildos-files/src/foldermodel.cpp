@@ -26,6 +26,7 @@
 #include <QFileInfo>
 #include <QFontMetricsF>
 #include <QHash>
+#include <QIcon>
 #include <QImageReader>
 #include <QLocale>
 #include <QMimeDatabase>
@@ -582,6 +583,19 @@ QString FolderModel::iconName() const
                 return drive.themeIcon;
             }
         }
+    }
+    // Network drives read as a server, as the mapped SMB drives do; a
+    // missing theme icon falls back to the plain folder. Without this, a
+    // sftp:// address showed the folder icon while smb:// showed the
+    // server icon, because only the local mount path reached the check
+    // above.
+    static const QStringList networkSchemes{QStringLiteral("smb"), QStringLiteral("sftp"), QStringLiteral("fish"),
+                                             QStringLiteral("webdav"), QStringLiteral("webdavs"), QStringLiteral("ftp"),
+                                             QStringLiteral("nfs")};
+    if (networkSchemes.contains(m_url.scheme())) {
+        return QIcon::hasThemeIcon(QStringLiteral("network-server"))
+            ? QStringLiteral("network-server")
+            : QStringLiteral("folder");
     }
     return QStringLiteral("folder");
 }

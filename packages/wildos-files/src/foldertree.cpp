@@ -12,8 +12,10 @@
 #include <KIO/SimpleJob>
 #include <KSharedConfig>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
+#include <QFile>
 #include <QPointer>
 #include <QStandardPaths>
 #include <QTimer>
@@ -24,6 +26,29 @@
 
 namespace
 {
+// Temporäre Diagnose für die Netzwerk-Verzeichnis-Listung: was bei der
+// Sidebar-Expansion für Netzwerk-Drives passiert, damit die leere
+// Expansion nachvollziehbar ist. Geht wieder, sobald die Ursache klar
+// ist und ein gezielter Fix gebaut wird.
+void logNetworkDiagnose(const QUrl &url, const QString &event)
+{
+    static const QStringList schemes{QStringLiteral("smb"), QStringLiteral("sftp"), QStringLiteral("fish"),
+                                      QStringLiteral("webdav"), QStringLiteral("webdavs"), QStringLiteral("ftp"),
+                                      QStringLiteral("nfs")};
+    if (!schemes.contains(url.scheme())) {
+        return;
+    }
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/wildos-files/network-diagnose.txt");
+    QFile out(path);
+    if (out.open(QIODevice::WriteOnly | QIODevice::Append)) {
+        const QString line = QDateTime::currentDateTime().toString(Qt::ISODate)
+            + QStringLiteral("  ") + url.toString()
+            + QStringLiteral("  ") + event;
+        out.write(line.toUtf8());
+    }
+}
+
 const QString desktopRootKey = QStringLiteral("desktop-root|");
 
 // What this session has opened in the navigation pane, shared by every
@@ -724,6 +749,7 @@ void FolderTree::startListening(Node *node)
     }
     node->listening = true;
     const QUrl url = clean(node->url);
+    logNetworkDiagnose(url, QStringLiteral("Tree-Listung gestartet"));
     const bool held = m_open.contains(url);
     m_listening.insert(url, node);
     if (!held) {
@@ -1012,6 +1038,7 @@ void FolderTree::onCompleted(const QUrl &dir)
         return;
     }
     m_complete.insert(url);
+    logNetworkDiagnose(url, QStringLiteral("Tree-Listung abgeschlossen"));
     const QList<Node *> nodes = m_listening.values(url);
     for (Node *node : nodes) {
         node->listed = true;
@@ -1040,6 +1067,7 @@ void FolderTree::onJobError(KIO::Job *job)
 {
     // A folder that cannot be read counts as listed with nothing in it.
     if (auto simple = qobject_cast<KIO::SimpleJob *>(job)) {
+        logNetworkDiagnose(simple->url(), QStringLiteral("Tree-Listung FEHLER: ") + job->errorString());
         onCompleted(simple->url());
     }
 }

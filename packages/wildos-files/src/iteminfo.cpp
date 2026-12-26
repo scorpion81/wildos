@@ -10,16 +10,40 @@
 #include <KIO/PreviewJob>
 #include <KIO/SimpleJob>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QMimeDatabase>
+#include <QStandardPaths>
 
 #include <sys/stat.h>
 #include <unistd.h>
 
 namespace
 {
+// Temporäre Diagnose: was die Properties-Logik für Netzwerk-Drives
+// ermittelt, damit die "Ordner werden als Datei angezeigt"-Symptomatik
+// nachvollziehbar ist. Geht wieder, sobald die Ursache klar ist.
+void logNetworkDiagnose(const QUrl &url, const QString &event)
+{
+    static const QStringList schemes{QStringLiteral("smb"), QStringLiteral("sftp"), QStringLiteral("fish"),
+                                      QStringLiteral("webdav"), QStringLiteral("webdavs"), QStringLiteral("ftp"),
+                                      QStringLiteral("nfs")};
+    if (!schemes.contains(url.scheme())) {
+        return;
+    }
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/wildos-files/network-diagnose.txt");
+    QFile out(path);
+    if (out.open(QIODevice::WriteOnly | QIODevice::Append)) {
+        const QString line = QDateTime::currentDateTime().toString(Qt::ISODate)
+            + QStringLiteral("  ") + url.toString()
+            + QStringLiteral("  ") + event;
+        out.write(line.toUtf8());
+    }
+}
+
 QString friendlyFolder(const QString &path)
 {
     const QString home = QDir::homePath();
@@ -101,6 +125,10 @@ void ItemInfo::reload()
         m_name = Format::visibleName(m_fileName, m_isDir, Settings::instance()->showExtensions());
         m_icon = item.iconName() + QLatin1Char(',') + (m_isDir ? QStringLiteral("folder") : mime.genericIconName());
         m_type = Format::typeName(mime, m_isDir);
+        logNetworkDiagnose(url, QStringLiteral("Properties-Check: isDir=")
+            + (m_isDir ? QStringLiteral("JA") : QStringLiteral("NEIN"))
+            + QStringLiteral(" mime=") + (mime.name().isEmpty() ? QStringLiteral("(leer)") : mime.name())
+            + QStringLiteral(" icon=") + (item.iconName().isEmpty() ? QStringLiteral("(leer)") : item.iconName()));
         if (!m_isDir) {
             m_type += QStringLiteral(" (.") + (QMimeDatabase().suffixForFileName(m_fileName).isEmpty() ? QFileInfo(m_fileName).suffix() : QMimeDatabase().suffixForFileName(m_fileName)) + QLatin1Char(')');
             if (m_type.endsWith(QStringLiteral(" (.)"))) {

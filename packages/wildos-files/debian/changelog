@@ -12,6 +12,15 @@ wildos-files (0.1.89) trixie; urgency=medium
   * The mapping dialog lists every address Files accepts: a Windows
     share like \\nas\Media, or a URL like sftp://server,
     webdav://server/path, webdavs://server/path or ftp://server.
+  * Opening a network folder now shows the server icon in the
+    breadcrumb row and in the folder rows, like the mapped drives
+    already did; sftp:// addresses had fallen back to the plain folder
+    icon because the icon check only matched local mount paths.
+  * Temporary diagnosis: the sidebar's network folder expansion and
+    the properties panel log what they receive (URL, folder-or-file
+    flag, mime type, icon) to
+    ~/.local/share/wildos-files/network-diagnose.txt. This log goes
+    away once the cause of the empty expansion is identified.
   * The mapped name shows in the address bar even when the connection
     hands the address back in another form — a trailing slash, a
     spelled-out default port, a differently cased server name — and a
