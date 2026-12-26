@@ -768,33 +768,45 @@ void FolderTree::startListening(Node *node)
         return;
     }
     node->listening = true;
-    const QUrl url = clean(node->url);
-    logNetworkDiagnose(url, QStringLiteral("Tree-Listung gestartet"));
+    const QUrl cleanUrl = clean(node->url);
+    // KIO-Redirect-Problem (headless verifiziert): Eine Netzwerk-Root-URL
+    // ohne Trailing-Slash wird intern umgeleitet (…/ -> …/), und die
+    // Item-Abfrage itemsForDir() für die Original-URL (ohne Slash) liefert
+    // dann 0 Einträge, obwohl das Redirect-Ziel (…/ mit Slash) den Inhalt
+    // hat. Mit explizitem Trailing-Slash kommt kein Redirect und die
+    // Liste liefert korrekt. Die Dedup-Strukturen bleiben auf der
+    // clean()-Form (ohne Slash), damit onCompleted/onItemsAdded (die
+    // clean(dir) verwenden) konsistent matchen.
+    QUrl listUrl = cleanUrl;
+    if (isNetworkScheme(listUrl) && listUrl.path().isEmpty()) {
+        listUrl.setPath(QStringLiteral("/"));
+    }
+    logNetworkDiagnose(listUrl, QStringLiteral("Tree-Listung gestartet"));
     // Diagnose-Timeout: nach 60 Sekunden ohne Abschluss- oder
     // Fehler-Event ist die Listung für diese URL hängen geblieben —
     // das zeigt die leere Expansion eindeutig (Auth-Prompt ohne
     // Antwort, Server nicht erreichbar, oder ein Job-Typ ohne
     // Fehler-Event).
-    if (isNetworkScheme(url)) {
-        QTimer::singleShot(60000, this, [this, url]() {
-            if (m_listening.contains(url) && !m_complete.contains(url)) {
-                logNetworkDiagnose(url, QStringLiteral("Tree-Listung TIMEOUT (60s ohne Abschluss/Fehler)"));
+    if (isNetworkScheme(listUrl)) {
+        QTimer::singleShot(60000, this, [this, cleanUrl]() {
+            if (m_listening.contains(cleanUrl) && !m_complete.contains(cleanUrl)) {
+                logNetworkDiagnose(cleanUrl, QStringLiteral("Tree-Listung TIMEOUT (60s ohne Abschluss/Fehler)"));
             }
         });
     }
-    const bool held = m_open.contains(url);
-    m_listening.insert(url, node);
+    const bool held = m_open.contains(cleanUrl);
+    m_listening.insert(cleanUrl, node);
     if (!held) {
-        m_open.insert(url);
-        m_lister->openUrl(url, KCoreDirLister::Keep);
+        m_open.insert(cleanUrl);
+        m_lister->openUrl(listUrl, KCoreDirLister::Keep);
         return;
     }
     // Already listed for another row, or for the tree this one replaced.
-    const KFileItemList items = m_lister->itemsForDir(url);
+    const KFileItemList items = m_lister->itemsForDir(listUrl);
     for (const KFileItem &item : items) {
         insertFolder(node, item);
     }
-    if (m_complete.contains(url)) {
+    if (m_complete.contains(cleanUrl)) {
         node->listed = true;
         settle(node);
     }
