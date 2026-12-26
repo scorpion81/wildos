@@ -951,6 +951,14 @@ Item {
             entries.push({ text: qsTr("Open in new tab"), icon: "new-tab", enabled: opened, run: () => root.newTab(driveUrl, false) });
             if (FileOps.isNetworkDrive(udi)) {
                 entries.push({ text: qsTr("Disconnect"), icon: "eject", run: () => FileOps.disconnectNetworkDrive(udi) });
+                // Rename the drive this card points at, under the address
+                // it was mapped with, exactly like the sidebar row's menu:
+                // the card's own address is where it is mounted, or empty
+                // while it is not connected.
+                const address = FileOps.networkDriveAddress(udi);
+                if (PlacesModel.isNetworkUrl(address)) {
+                    entries.push({ text: qsTr("Rename…"), icon: "rename", run: () => renameDriveDialog.show(address) });
+                }
             }
             if (CloudDrives.isCloudDrive(udi)) {
                 root.cloudDriveEntries(entries, udi);
@@ -1360,6 +1368,12 @@ Item {
             const udi = place.udi;
             entries.push({ separator: true });
             entries.push({ text: qsTr("Disconnect"), icon: "eject", run: () => FileOps.disconnectNetworkDrive(udi) });
+            // A mapped drive that is not mounted right now has no address
+            // of its own on the row; its rename still belongs here, under
+            // the address it was mapped with.
+            if (!hasUrl) {
+                entries.push({ text: qsTr("Rename…"), icon: "rename", run: () => renameDriveDialog.show(FileOps.networkDriveAddress(udi)) });
+            }
         }
         if (place.kind === "drive" && CloudDrives.isCloudDrive(place.udi)) {
             entries.push({ separator: true });
@@ -1385,10 +1399,15 @@ Item {
                 entries.push({ text: qsTr("Copy as path"), icon: "link", run: () => FileOps.copyPaths([target]) });
             }
             // Rename the drive this row points at, so the name is stored
-            // under exactly the address the sidebar looks up. Renaming a
+            // under exactly the address the views look up. A mapped drive's
+            // row points at its mount folder rather than the share address,
+            // so its rename works off the udi's address instead. Renaming a
             // folder inside the drive keeps its own name, as on Windows.
-            if (PlacesModel.isNetworkUrl(target)) {
-                entries.push({ text: qsTr("Rename…"), icon: "rename", run: () => renameDriveDialog.show(target) });
+            const address = place.kind === "drive" && FileOps.isNetworkDrive(place.udi)
+                ? FileOps.networkDriveAddress(place.udi)
+                : target;
+            if (PlacesModel.isNetworkUrl(address)) {
+                entries.push({ text: qsTr("Rename…"), icon: "rename", run: () => renameDriveDialog.show(address) });
             }
             entries.push({ text: qsTr("Properties"), icon: "properties", run: () => root.properties([target]) });
         }

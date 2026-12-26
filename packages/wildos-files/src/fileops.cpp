@@ -1476,6 +1476,14 @@ bool FileOps::isNetworkDrive(const QString &udi) const
     return udi.startsWith(QLatin1String("network:"));
 }
 
+QUrl FileOps::networkDriveAddress(const QString &udi) const
+{
+    // Drives::networkUdi writes "network:" plus the address a drive was
+    // mapped under, so the original address comes straight back off the
+    // udi; disconnectNetworkDrive parses it the same way.
+    return udi.startsWith(QLatin1String("network:")) ? QUrl(udi.mid(8)) : QUrl();
+}
+
 bool FileOps::isFolderShare(const QUrl &address) const
 {
     return Drives::isFolderShare(address);

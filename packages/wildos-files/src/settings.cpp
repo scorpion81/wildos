@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QScreen>
@@ -27,10 +28,23 @@ QString configPath(const QString &name)
 
 // The key a display name is stored under: the same normalization
 // pinAddress gives a network pin, so a rename and the pin it was opened
-// from always agree on the address.
+// from always agree on the address. KIO can hand an address back in a
+// canonical form after connecting — a default port spelled out, a server
+// name in another case — so both sides meet on the same key regardless.
 QString driveNameKey(const QUrl &url)
 {
-    return url.adjusted(QUrl::RemovePassword | QUrl::StripTrailingSlash | QUrl::NormalizePathSegments).toString();
+    QUrl key = url.adjusted(QUrl::RemovePassword | QUrl::StripTrailingSlash | QUrl::NormalizePathSegments);
+    key.setHost(key.host().toLower());
+    static const QHash<QString, int> defaultPorts{
+        {QStringLiteral("ftp"), 21}, {QStringLiteral("sftp"), 22}, {QStringLiteral("ssh"), 22},
+        {QStringLiteral("smb"), 445}, {QStringLiteral("webdav"), 80}, {QStringLiteral("webdavs"), 443},
+        {QStringLiteral("nfs"), 2049},
+    };
+    const auto entry = defaultPorts.constFind(key.scheme().toLower());
+    if (entry != defaultPorts.constEnd() && key.port() == entry.value()) {
+        key.setPort(-1);
+    }
+    return key.toString();
 }
 }
 

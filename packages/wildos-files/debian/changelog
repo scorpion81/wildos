@@ -1,9 +1,10 @@
 wildos-files (0.1.89) trixie; urgency=medium
 
   * Network drives can be renamed: a display name when mapping a drive,
-    a Rename entry on network folders and sidebar rows, and the name
-    shows in the sidebar, Home's Quick access and This computer instead
-    of the host or share folder.
+    a Rename entry on network folder rows, the sidebar's drive rows and
+    This computer's drive cards, and the name shows in the sidebar,
+    Home's Quick access, This computer and the address bar instead of
+    the host or share folder.
   * Disconnecting a drive forgets its custom display name too, so
     connecting again starts with the generated name, as the kept
     password does. The mapping dialog also starts with an empty name
@@ -11,9 +12,11 @@ wildos-files (0.1.89) trixie; urgency=medium
   * The mapping dialog lists every address Files accepts: a Windows
     share like \\nas\Media, or a URL like sftp://server,
     webdav://server/path, webdavs://server/path or ftp://server.
-  * The name shows in the address bar over the files too, and a rename
-    takes effect at once: the drive list was only read anew on some
-    events, so an old name stayed until another event cleaned the cache.
+  * The mapped name shows in the address bar even when the connection
+    hands the address back in another form — a spelled-out default
+    port, a differently cased server name — and a rename takes effect
+    at once: the drive list was only read anew on some events, so an
+    old name stayed until another event cleaned the cache.
 
  -- Martin Felke <martin.felke@googlemail.com>  Fri, 25 Dec 2026 23:32:08 +0000
 

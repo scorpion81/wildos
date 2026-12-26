@@ -214,6 +214,10 @@ public:
     // address to open.
     Q_INVOKABLE QUrl mapNetworkDrive(const QString &text);
     Q_INVOKABLE bool isNetworkDrive(const QString &udi) const;
+    // The address a mapped drive was saved under, straight out of its
+    // udi: a drive's row points at where it is mounted, not at that
+    // address, so the views look the name up under this one.
+    Q_INVOKABLE QUrl networkDriveAddress(const QString &udi) const;
     Q_INVOKABLE void disconnectNetworkDrive(const QString &udi);
     // An SMB share, which becomes a folder every app can open: mapping it
     // ends in networkDriveResult. Connecting again with a user name and
