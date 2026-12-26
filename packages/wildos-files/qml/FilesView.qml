@@ -1384,6 +1384,12 @@ Item {
             if (hasUrl && !target.toString().startsWith("wildos:")) {
                 entries.push({ text: qsTr("Copy as path"), icon: "link", run: () => FileOps.copyPaths([target]) });
             }
+            // Rename the drive this row points at, so the name is stored
+            // under exactly the address the sidebar looks up. Renaming a
+            // folder inside the drive keeps its own name, as on Windows.
+            if (PlacesModel.isNetworkUrl(target)) {
+                entries.push({ text: qsTr("Rename…"), icon: "rename", run: () => renameDriveDialog.show(target) });
+            }
             entries.push({ text: qsTr("Properties"), icon: "properties", run: () => root.properties([target]) });
         }
         openMenu(entries, item, false, x, y, 280);
