@@ -648,6 +648,10 @@ QList<QUrl> Drives::networkDrives() const
 void Drives::invalidateDriveList()
 {
     m_dirty = true;
+    // The views that list drives read the cache through Drives::list();
+    // without this signal a rename or a mapping would stay invisible on
+    // This computer's cards until something else refreshed them.
+    Q_EMIT changed();
 }
 
 void Drives::saveNetworkDrives(const QList<QUrl> &urls)

@@ -29,11 +29,17 @@ QString configPath(const QString &name)
 // The key a display name is stored under: the same normalization
 // pinAddress gives a network pin, so a rename and the pin it was opened
 // from always agree on the address. KIO can hand an address back in a
-// canonical form after connecting — a default port spelled out, a server
-// name in another case — so both sides meet on the same key regardless.
+// canonical form after connecting — a trailing slash, a default port
+// spelled out, a server name in another case — so both sides meet on
+// the same key regardless.
 QString driveNameKey(const QUrl &url)
 {
     QUrl key = url.adjusted(QUrl::RemovePassword | QUrl::StripTrailingSlash | QUrl::NormalizePathSegments);
+    // StripTrailingSlash leaves a root "/" standing, so "sftp://server"
+    // and "sftp://server/" would still differ; both mean the same place.
+    if (key.path() == QLatin1String("/")) {
+        key.setPath(QString());
+    }
     key.setHost(key.host().toLower());
     static const QHash<QString, int> defaultPorts{
         {QStringLiteral("ftp"), 21}, {QStringLiteral("sftp"), 22}, {QStringLiteral("ssh"), 22},
