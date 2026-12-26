@@ -288,40 +288,6 @@ QUrl FolderModel::homeUrl()
     return Home::pageUrl();
 }
 
-// Diagnostic while the mapped-drive name is chased: when KIO hands an
-// address back in another form after connecting, the name saved under
-// the typed address can miss the lookup. Recorded with what the lookup
-// found under the redirected address, so the two can be compared; this
-// goes again once the cause is known and is removed with it.
-void logNetworkRedirection(const QUrl &from, const QUrl &to)
-{
-    static const QStringList schemes{QStringLiteral("smb"), QStringLiteral("sftp"), QStringLiteral("fish"),
-                                      QStringLiteral("webdav"), QStringLiteral("webdavs"), QStringLiteral("ftp"),
-                                      QStringLiteral("nfs")};
-    if (!schemes.contains(to.scheme())) {
-        return;
-    }
-    const bool found = !Settings::instance()->driveDisplayName(to).isEmpty();
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-        + QStringLiteral("/wildos-files/redirect-log.txt");
-    QStringList lines;
-    QFile in(path);
-    if (in.open(QIODevice::ReadOnly)) {
-        lines = QString::fromUtf8(in.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-    }
-    lines.append(QDateTime::currentDateTime().toString(Qt::ISODate) + QLatin1String("  ")
-        + from.toString() + QLatin1String(" -> ") + to.toString()
-        + QLatin1String("  | name found: ") + (found ? QStringLiteral("yes") : QStringLiteral("no")));
-    while (lines.size() > 100) {
-        lines.removeFirst();
-    }
-    QFile out(path);
-    if (out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        out.write(lines.join(QLatin1Char('\n')).toUtf8());
-        out.write("\n");
-    }
-}
-
 FolderModel::FolderModel(QObject *parent)
     : QAbstractListModel(parent)
     , m_lister(new KCoreDirLister(this))
@@ -363,13 +329,7 @@ FolderModel::FolderModel(QObject *parent)
         }
     });
     connect(m_lister, &KCoreDirLister::jobError, this, &FolderModel::onJobError);
-    connect(m_lister, &KCoreDirLister::redirection, this, [this](const QUrl &from, const QUrl &to) {
-        // Diagnostic while the mapped-drive name is chased: when KIO hands
-        // the address back in another form after connecting, the name saved
-        // under the typed address can miss the lookup. Recorded with what
-        // the lookup found under the redirected address; goes again once
-        // the cause is known.
-        logNetworkRedirection(from, to);
+    connect(m_lister, &KCoreDirLister::redirection, this, [this](const QUrl &, const QUrl &to) {
         m_url = to;
         Q_EMIT urlChanged();
         Q_EMIT viewModeChanged();
@@ -725,9 +685,10 @@ QVariantList FolderModel::crumbs() const
         add(QCoreApplication::translate("FolderModel", "This computer"), computerUrl());
         add(QCoreApplication::translate("Drives", "Audio CD"), url);
     } else {
-        // The mapped name as the root crumb, as in the sidebar; otherwise
+        // The mapped name as the root crumb, as in the sidebar — and the
+        // share's name even when the folder opened sits under it; otherwise
         // the host, and with no host the scheme.
-        const QString custom = Settings::instance()->driveDisplayName(m_url);
+        const QString custom = Settings::instance()->driveDisplayNameForLocation(m_url);
         add(custom.isEmpty() ? (m_url.host().isEmpty() ? m_url.scheme() : m_url.host()) : custom, url);
     }
     const QStringList parts = m_url.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);

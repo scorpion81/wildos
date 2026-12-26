@@ -92,6 +92,11 @@ public:
     // show as the host name or share folder. Empty means the name is
     // generated as usual. Stored in wildos-files/drive-names.json.
     QString driveDisplayName(const QUrl &url) const;
+    // The name for wherever the opened folder sits: the exact mapping when
+    // there is one, else the longest share whose address prefixes it, so a
+    // folder under a mapped share shows the share's name as its root crumb,
+    // as Windows does.
+    QString driveDisplayNameForLocation(const QUrl &url) const;
     void setDriveDisplayName(const QUrl &url, const QString &name);
 
     // "xlarge", "large", "icons" (medium), "small", "list", "details",

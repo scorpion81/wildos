@@ -275,6 +275,52 @@ QString Settings::driveDisplayName(const QUrl &url) const
     return doc.object().value(driveNameKey(url)).toString();
 }
 
+QString Settings::driveDisplayNameForLocation(const QUrl &url) const
+{
+    const QString exact = driveDisplayName(url);
+    if (!exact.isEmpty()) {
+        return exact;
+    }
+    // The folder opened may sit under a share that was mapped at its root,
+    // or under a share whose address prefixes it: the longest matching
+    // share wins, so \\server\Share\folder shows the share's name as its
+    // root crumb instead of the host. The segments are compared whole, so
+    // /Pictures never matches /Pictures2.
+    const QJsonDocument doc = driveNamesDoc();
+    if (!doc.isObject()) {
+        return {};
+    }
+    const QJsonObject obj = doc.object();
+    QString bestName;
+    int bestSegments = -1;
+    for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
+        const QUrl share(it.key());
+        if (share.host().compare(url.host(), Qt::CaseInsensitive) != 0) {
+            continue;
+        }
+        const QStringList shareParts = share.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
+        const QStringList openParts = url.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
+        if (shareParts.size() > openParts.size()) {
+            continue;
+        }
+        bool prefix = true;
+        for (int i = 0; i < shareParts.size(); ++i) {
+            if (shareParts.at(i).compare(openParts.at(i), Qt::CaseInsensitive) != 0) {
+                prefix = false;
+                break;
+            }
+        }
+        if (!prefix) {
+            continue;
+        }
+        if (shareParts.size() > bestSegments) {
+            bestSegments = shareParts.size();
+            bestName = it.value().toString();
+        }
+    }
+    return bestName;
+}
+
 void Settings::setDriveDisplayName(const QUrl &url, const QString &name)
 {
     // A missing or corrupt file starts fresh rather than writing into
