@@ -2726,6 +2726,14 @@
             <translation>Ordner</translation>
         </message>
         <message>
+            <source>Name</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>e.g. NAS-Media</source>
+            <translation>z.B. NAS-Medien</translation>
+        </message>
+        <message>
             <source>It will show as %1</source>
             <translation>Wird als %1 angezeigt</translation>
         </message>

@@ -83,6 +83,13 @@ UI.Dialog {
             busy = true;
             return;
         }
+        // Non-SMB shares (sftp/webdav/ftp) are saved immediately by mapNetworkDrive,
+        // so the display name can be written right away through the same KConfig
+        // path the rename feature uses (#535). SMB folder shares go through the
+        // connect flow below; their name is set once the connection succeeds.
+        if (share.toString().length > 0 && nameBox.text.trim().length > 0) {
+            FileOps.renameNetworkDrive("network:" + share.toString(), nameBox.text.trim());
+        }
         close();
         if (share.toString().length > 0) {
             dialog.mapped(share);
@@ -99,6 +106,12 @@ UI.Dialog {
             }
             dialog.busy = false;
             if (state === "connected") {
+                // SMB folder shares are only in the drive list once connected,
+                // so the display name is written here, after the connection
+                // succeeded, through the same KConfig path as the rename feature.
+                if (nameBox.text.trim().length > 0) {
+                    FileOps.renameNetworkDrive("network:" + share.toString(), nameBox.text.trim());
+                }
                 dialog.close();
                 dialog.mapped(folder);
             } else if (state === "password") {
@@ -136,13 +149,34 @@ UI.Dialog {
         Keys.onEnterPressed: dialog.map()
     }
 
+    // Optional display name for the mapped drive, like File Explorer's rename.
+    // Left empty, the drive keeps the name it came with; typing one replaces it.
+    UI.Label {
+        Layout.fillWidth: true
+        visible: !dialog.login
+        text: qsTr("Name")
+        font.weight: UI.Style.weightMedium
+    }
+
+    UI.TextField {
+        id: nameBox
+        Layout.fillWidth: true
+        visible: !dialog.login
+        enabled: !dialog.busy
+        maximumLength: 64
+        Accessible.name: qsTr("Name")
+        placeholderText: qsTr("e.g. NAS-Media")
+        Keys.onReturnPressed: dialog.map()
+        Keys.onEnterPressed: dialog.map()
+    }
+
     UI.Label {
         Layout.fillWidth: true
         visible: !dialog.login
         text: dialog.busy ? qsTr("Connecting to %1…").arg(dialog.shareText)
               : dialog.problem.length > 0 ? dialog.problem
               : dialog.tried && !dialog.check.ok ? (dialog.check.message ?? "")
-              : dialog.check.ok ? qsTr("It will show as %1").arg(dialog.check.name)
+              : dialog.check.ok ? qsTr("It will show as %1").arg(dialog.nameBox.text.trim().length > 0 ? dialog.nameBox.text.trim() : dialog.check.name)
               : qsTr("The computer's name and the shared folder, such as %1").arg("\\\\nas\\Media")
         font.pixelSize: UI.Style.px(12)
         color: !dialog.busy && (dialog.problem.length > 0 || (dialog.tried && !dialog.check.ok)) ? UI.Style.danger : UI.Style.inkMuted

@@ -1,3 +1,13 @@
+wildos-files (0.1.94) trixie; urgency=medium
+
+  * The map network drive dialog has an optional display name field: type one
+    and the drive shows with that name instead of the computer's name and
+    shared folder. Left empty, it keeps its original name. The name is stored
+    through the same KConfig path the rename feature uses (#535), so a later
+    rename and this one stay consistent.
+
+ -- scorpion81 <scorpion81@users.noreply.github.com>  Sat, 26 Dec 2026 22:30:00 +0000
+
 wildos-files (0.1.93) trixie; urgency=medium
 
   * The chevron menu next to the address bar now lists the folders inside a
