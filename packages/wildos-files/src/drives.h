@@ -102,6 +102,10 @@ public:
     // user name and password given, else the ones kept for it, else as a
     // guest. Ends in shareResult; once connected the share is mapped.
     void connectShare(const QUrl &url, const QString &user = QString(), const QString &password = QString());
+    // Marks the drive list stale, so the next list() reads it anew: a name
+    // set through Files' rename must appear at once, not only when some
+    // other event happens to rebuild the cached list.
+    void invalidateDriveList();
 
 Q_SIGNALS:
     void changed();

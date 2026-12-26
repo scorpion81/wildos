@@ -401,6 +401,10 @@ QString PlacesModel::driveDisplayName(const QUrl &url) const
 void PlacesModel::setDriveName(const QUrl &url, const QString &name)
 {
     Settings::instance()->setDriveDisplayName(url, name);
+    // The drive list is cached and would carry the old name until some
+    // other event reads it anew: a rename has to take effect at once, not
+    // only when the next plug-in happens to clean the cache.
+    Drives::instance()->invalidateDriveList();
     // The sidebar shows the pins, and Home's Quick access shows the same,
     // so both refresh so the new name appears right away.
     reload();

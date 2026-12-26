@@ -645,6 +645,11 @@ QList<QUrl> Drives::networkDrives() const
     return urls;
 }
 
+void Drives::invalidateDriveList()
+{
+    m_dirty = true;
+}
+
 void Drives::saveNetworkDrives(const QList<QUrl> &urls)
 {
     QStringList texts;
@@ -748,6 +753,9 @@ QUrl Drives::mapNetworkDrive(const QString &text)
     if (!urls.contains(url)) {
         urls.append(url);
         saveNetworkDrives(urls);
+        // The list is cached: without a fresh scan the new drive would
+        // stay away until some other event cleans the cache.
+        m_dirty = true;
         Q_EMIT changed();
     }
     return url;
