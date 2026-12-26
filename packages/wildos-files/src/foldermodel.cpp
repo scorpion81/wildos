@@ -547,6 +547,12 @@ QString FolderModel::title() const
         }
         return QFileInfo(clean).fileName();
     }
+    // A mapped drive with its own name shows it here, as in the sidebar and
+    // in Quick access, instead of the host.
+    const QString custom = Settings::instance()->driveDisplayName(m_url);
+    if (!custom.isEmpty()) {
+        return custom;
+    }
     const QString name = m_url.fileName();
     if (name.isEmpty() && m_url.scheme() == QLatin1String("audiocd")) {
         return QCoreApplication::translate("Drives", "Audio CD");
@@ -679,7 +685,10 @@ QVariantList FolderModel::crumbs() const
         add(QCoreApplication::translate("FolderModel", "This computer"), computerUrl());
         add(QCoreApplication::translate("Drives", "Audio CD"), url);
     } else {
-        add(m_url.host().isEmpty() ? m_url.scheme() : m_url.host(), url);
+        // The mapped name as the root crumb, as in the sidebar; otherwise
+        // the host, and with no host the scheme.
+        const QString custom = Settings::instance()->driveDisplayName(m_url);
+        add(custom.isEmpty() ? (m_url.host().isEmpty() ? m_url.scheme() : m_url.host()) : custom, url);
     }
     const QStringList parts = m_url.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
     QString current;
