@@ -86,6 +86,21 @@ QUrl clean(const QUrl &url)
     return url.adjusted(QUrl::StripTrailingSlash);
 }
 
+// Root-Cause-Fix 0.1.92: Canonical-Form für das URL-Matching. Das Log 15:12
+// bewies den Form-Mismatch: ItemsAdded/Completion kommen mit …/ (Slash-Form),
+// die m_open-/m_listening-Keys stehen auf clean()-Form (…/ ohne Slash) →
+// clean(dir) matcht nicht → Items werden still verworfen, Expansion bleibt
+// leer, Timeout. Canonical = Trailing-Slash gestrippt + lowercase → beide
+// Seiten werden gleich, egal ob KIO mit oder ohne Slash liefert.
+QString canonicalKey(const QUrl &url)
+{
+    QString s = url.adjusted(QUrl::StripTrailingSlash).toString();
+    while (s.endsWith(QStringLiteral("/"))) {
+        s.chop(1);
+    }
+    return s.toLower();
+}
+
 bool sameUrl(const QUrl &a, const QUrl &b)
 {
     return clean(a) == clean(b);
@@ -801,7 +816,18 @@ void FolderTree::startListening(Node *node)
         // freigegeben wurde (m_listening=NEIN).
         QTimer::singleShot(60000, this, [this, cleanUrl]() {
             const bool inListening = m_listening.contains(cleanUrl);
-            const bool inComplete = m_complete.contains(cleanUrl);
+            bool inComplete = m_complete.contains(cleanUrl);
+            if (!inComplete) {
+                // Canonical-Fallback 0.1.92: m_complete-Einträge können in
+                // anderer Form (Slash/case) vorliegen als der cleanUrl-Key.
+                const QString canon = canonicalKey(cleanUrl);
+                for (const QUrl &key : m_complete) {
+                    if (canonicalKey(key) == canon) {
+                        inComplete = true;
+                        break;
+                    }
+                }
+            }
             const bool inOpen = m_open.contains(cleanUrl);
             const QString result = inListening && !inComplete
                 ? QStringLiteral("  --> TIMEOUT: Listung hängt ohne Abschluss/Fehler")
@@ -819,7 +845,7 @@ void FolderTree::startListening(Node *node)
         // openUrl, nur itemsForDir aus bestehenden Listungsdaten) vs.
         // frischer openUrl. Zeigt ob die Expansion überhaupt senden wollte.
         logNetworkDiagnose(listUrl, QStringLiteral("Tree-Start-State: held=%1  m_complete=%2  openUrl-gesendet=%3")
-                                       .arg(held ? QStringLiteral("NEIN (held-Branch)") : QStringLiteral("JA"))
+                                       .arg(held ? QStringLiteral("JA") : QStringLiteral("NEIN"))
                                        .arg(m_complete.contains(cleanUrl) ? QStringLiteral("JA") : QStringLiteral("NEIN"))
                                        .arg(held ? QStringLiteral("NEIN") : QStringLiteral("JA")));
     }
@@ -1033,12 +1059,24 @@ void FolderTree::applySubfolders(const QHash<QUrl, bool> &found)
 
 void FolderTree::onItemsAdded(const QUrl &dir, const KFileItemList &items)
 {
-    const QList<Node *> nodes = m_listening.values(clean(dir));
-    // Diagnose v3: Items-Anzahl + Node-Match loggen — bisher verschwand
-    // eine Items-Lieferung ohne Match still (leere Expansion trotz Daten).
+    // Root-Cause-Fix 0.1.92: Log 15:12 bewies — ItemsAdded kam mit count=5
+    // (die 5 Ordner), aber gematchte-Nodes=0: clean(dir)=…/ matcht nicht auf
+    // den cleanUrl-Key …/ ohne Slash → Items still verworfen → leere
+    // Expansion trotz gelieferter Daten. Canonical-Match als Fallback.
+    QList<Node *> nodes = m_listening.values(clean(dir));
+    const bool cleanMatched = !nodes.isEmpty();
+    const QString canon = canonicalKey(dir);
+    if (nodes.isEmpty() && isNetworkScheme(dir)) {
+        for (auto it = m_listening.cbegin(); it != m_listening.cend(); ++it) {
+            if (canonicalKey(it.key()) == canon) {
+                nodes.append(it.value());
+            }
+        }
+    }
     if (isNetworkScheme(dir)) {
-        logNetworkDiagnose(dir, QStringLiteral("Tree-ItemsAdded: dir=%1  count=%2  gematchte-Nodes=%3")
-                                     .arg(dir.toString()).arg(items.size()).arg(nodes.size()));
+        logNetworkDiagnose(dir, QStringLiteral("Tree-ItemsAdded-v2: dir=%1  clean=%2  canonical=%3  gematchte-Nodes=%4  cleanMatch=%5")
+                                     .arg(dir.toString()).arg(clean(dir).toString()).arg(canon)
+                                     .arg(nodes.size()).arg(cleanMatched ? QStringLiteral("JA") : QStringLiteral("NEIN")));
     }
     for (Node *node : nodes) {
         for (const KFileItem &item : items) {
@@ -1117,22 +1155,41 @@ void FolderTree::onRefreshItems(const QList<QPair<KFileItem, KFileItem>> &items)
 void FolderTree::onCompleted(const QUrl &dir)
 {
     const QUrl url = clean(dir);
-    // Diagnose v3: Raw-Completion VOR dem m_open-Check loggen — bisher
-    // verschwand eine Completion bei URL-Form-Mismatch (openUrl mit Slash
-    // vs. Completion ohne) still ohne jedes Log.
-    if (isNetworkScheme(dir)) {
-        logNetworkDiagnose(dir, QStringLiteral("Tree-Completion-RAW: dir=%1  clean=%2  m_open-Match=%3  m_listening-Match=%4")
-                                     .arg(dir.toString())
-                                     .arg(url.toString())
-                                     .arg(m_open.contains(url) ? QStringLiteral("JA") : QStringLiteral("NEIN"))
-                                     .arg(m_listening.contains(url) ? QStringLiteral("JA") : QStringLiteral("NEIN")));
+    // Root-Cause-Fix 0.1.92: Log 15:12 bewies den URL-Form-Mismatch —
+    // Completion-RAW clean=…/ gegen m_open-Key …/ ohne Slash → Match=NEIN
+    // → onCompleted lief still raus → Timeout → leere Expansion.
+    // Canonical-Match (Slash/case-unempfindlich) als Fallback, damit die
+    // Completion nicht mehr verloren geht.
+    const QString canon = canonicalKey(dir);
+    const bool cleanMatch = m_open.contains(url);
+    bool canonicalMatch = cleanMatch;
+    if (!cleanMatch && isNetworkScheme(dir)) {
+        for (const QUrl &key : m_open) {
+            if (canonicalKey(key) == canon) {
+                canonicalMatch = true;
+                break;
+            }
+        }
     }
-    if (!m_open.contains(url)) {
+    if (isNetworkScheme(dir)) {
+        logNetworkDiagnose(dir, QStringLiteral("Tree-Completion-RAW-v2: dir=%1  clean=%2  canonical=%3  cleanMatch=%4  canonicalMatch=%5")
+                                     .arg(dir.toString()).arg(url.toString()).arg(canon)
+                                     .arg(cleanMatch ? QStringLiteral("JA") : QStringLiteral("NEIN"))
+                                     .arg(canonicalMatch ? QStringLiteral("JA") : QStringLiteral("NEIN")));
+    }
+    if (!cleanMatch && !canonicalMatch) {
         return;
     }
     m_complete.insert(url);
-    logNetworkDiagnose(url, QStringLiteral("Tree-Listung abgeschlossen"));
-    const QList<Node *> nodes = m_listening.values(url);
+    logNetworkDiagnose(url, QStringLiteral("Tree-Listung abgeschlossen (%1-Match)").arg(cleanMatch ? QStringLiteral("clean") : QStringLiteral("canonical")));
+    QList<Node *> nodes = m_listening.values(url);
+    if (nodes.isEmpty() && canonicalMatch) {
+        for (auto it = m_listening.cbegin(); it != m_listening.cend(); ++it) {
+            if (canonicalKey(it.key()) == canon) {
+                nodes.append(it.value());
+            }
+        }
+    }
     for (Node *node : nodes) {
         node->listed = true;
         settle(node);
