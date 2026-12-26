@@ -701,7 +701,7 @@ QVariantMap Drives::checkNetworkAddress(const QString &text)
     }
     if (!url.isValid() || url.host().isEmpty() || !schemes.contains(url.scheme())) {
         result.insert(QStringLiteral("message"),
-                      QCoreApplication::translate("Drives", "Type the address as \\\\computer\\folder, such as \\\\nas\\Media"));
+                      QCoreApplication::translate("Drives", "Type the address as \\\\computer\\folder, such as \\\\nas\\Media, or as a URL like sftp://server, webdav://server/path or ftp://server"));
         return result;
     }
     while (url.path().endsWith(QLatin1Char('/')) && url.path().size() > 1) {

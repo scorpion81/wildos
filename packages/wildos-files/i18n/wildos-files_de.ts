@@ -518,8 +518,8 @@
             <translation>Netzwerk</translation>
         </message>
         <message>
-            <source>Type the address as \\computer\folder, such as \\nas\Media</source>
-            <translation>Geben Sie die Adresse als \\computer\folder ein, zum Beispiel \\nas\Media</translation>
+            <source>Type the address as \\computer\folder, such as \\nas\Media, or as a URL like sftp://server, webdav://server/path or ftp://server</source>
+            <translation>Geben Sie die Adresse als \\computer\folder ein, zum Beispiel \\nas\Media, oder als eine URL wie sftp://server, webdav://server/pfad oder ftp://server</translation>
         </message>
         <message>
             <source>Disc image</source>
@@ -2719,8 +2719,8 @@
             <translation>Verbinden</translation>
         </message>
         <message>
-            <source>The computer's name and the shared folder, such as %1</source>
-            <translation>Der Name des Computers und der freigegebene Ordner, zum Beispiel %1</translation>
+            <source>A Windows share, such as %1, or an address like sftp://server, webdav://server/path, webdavs://server/path or ftp://server</source>
+            <translation>Eine Windows-Freigabe, zum Beispiel %1, oder eine Adresse wie sftp://server, webdav://server/pfad, webdavs://server/pfad oder ftp://server</translation>
         </message>
         <message>
             <source>Enter network password</source>

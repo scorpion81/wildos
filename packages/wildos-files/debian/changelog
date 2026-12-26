@@ -8,6 +8,9 @@ wildos-files (0.1.89) trixie; urgency=medium
     connecting again starts with the generated name, as the kept
     password does. The mapping dialog also starts with an empty name
     field, so an old name cannot slip back into a new mapping.
+  * The mapping dialog lists every address Files accepts: a Windows
+    share like \\nas\Media, or a URL like sftp://server,
+    webdav://server/path, webdavs://server/path or ftp://server.
 
  -- Martin Felke <martin.felke@googlemail.com>  Fri, 25 Dec 2026 23:32:08 +0000
 

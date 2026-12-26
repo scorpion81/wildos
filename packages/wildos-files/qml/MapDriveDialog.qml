@@ -148,7 +148,7 @@ UI.Dialog {
               : dialog.problem.length > 0 ? dialog.problem
               : dialog.tried && !dialog.check.ok ? (dialog.check.message ?? "")
               : dialog.check.ok ? qsTr("It will show as %1").arg(dialog.nameBox.text.trim().length > 0 ? dialog.nameBox.text.trim() : dialog.check.name)
-              : qsTr("The computer's name and the shared folder, such as %1").arg("\\\\nas\\Media")
+              : qsTr("A Windows share, such as %1, or an address like sftp://server, webdav://server/path, webdavs://server/path or ftp://server").arg("\\\\nas\\Media")
         font.pixelSize: UI.Style.px(12)
         color: !dialog.busy && (dialog.problem.length > 0 || (dialog.tried && !dialog.check.ok)) ? UI.Style.danger : UI.Style.inkMuted
         wrapMode: Text.Wrap
