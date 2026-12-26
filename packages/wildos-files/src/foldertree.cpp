@@ -50,7 +50,9 @@ void logNetworkDiagnose(const QUrl &url, const QString &event)
         const QString line = QDateTime::currentDateTime().toString(Qt::ISODate)
             + QStringLiteral("  ") + url.toString()
             + QStringLiteral("  ") + event;
-        out.write(line.toUtf8());
+        // Diagnose-Log-Bug-Fix: Einträge wurden bisher ohne Newline geschrieben
+        // und landeten alle in einer Zeile — damit das Log parsebar ist.
+        out.write((line + QStringLiteral("\n")).toUtf8());
     }
 }
 
@@ -65,7 +67,7 @@ void logNetworkDiagnoseRaw(const QString &event)
     if (out.open(QIODevice::WriteOnly | QIODevice::Append)) {
         const QString line = QDateTime::currentDateTime().toString(Qt::ISODate)
             + QStringLiteral("  (ohne URL)  ") + event;
-        out.write(line.toUtf8());
+        out.write((line + QStringLiteral("\n")).toUtf8());
     }
 }
 
@@ -189,6 +191,11 @@ FolderTree::FolderTree(QObject *parent)
     connect(m_lister, &KCoreDirLister::refreshItems, this, &FolderTree::onRefreshItems);
     connect(m_lister, &KCoreDirLister::listingDirCompleted, this, &FolderTree::onCompleted);
     connect(m_lister, &KCoreDirLister::clearDir, this, &FolderTree::onClearDir);
+    // Diagnose v3: Redirects wurden bisher gar nicht geloggt (kein Handler).
+    // Raw-Logging zeigt, ob die Root-Listung überhaupt umgeleitet wird.
+    connect(m_lister, &KCoreDirLister::redirection, this, [this](const QUrl &from, const QUrl &to) {
+        logNetworkDiagnose(from, QStringLiteral("Tree-Redirect: von=%1  nach=%2").arg(from.toString(), to.toString()));
+    });
     connect(m_lister, &KCoreDirLister::jobError, this, &FolderTree::onJobError);
 
     m_checkTimer.setSingleShot(true);
@@ -788,13 +795,34 @@ void FolderTree::startListening(Node *node)
     // Antwort, Server nicht erreichbar, oder ein Job-Typ ohne
     // Fehler-Event).
     if (isNetworkScheme(listUrl)) {
+        // Diagnose v3: Nach 60s den vollständigen State-Snapshot loggen
+        // (nicht nur bei Timeout) — pro Klick-Zyklus sieht man, ob die
+        // Listung hängt, abgeschlossen ist, oder der Node vor +60s schon
+        // freigegeben wurde (m_listening=NEIN).
         QTimer::singleShot(60000, this, [this, cleanUrl]() {
-            if (m_listening.contains(cleanUrl) && !m_complete.contains(cleanUrl)) {
-                logNetworkDiagnose(cleanUrl, QStringLiteral("Tree-Listung TIMEOUT (60s ohne Abschluss/Fehler)"));
-            }
+            const bool inListening = m_listening.contains(cleanUrl);
+            const bool inComplete = m_complete.contains(cleanUrl);
+            const bool inOpen = m_open.contains(cleanUrl);
+            const QString result = inListening && !inComplete
+                ? QStringLiteral("  --> TIMEOUT: Listung hängt ohne Abschluss/Fehler")
+                : QStringLiteral("  --> kein Timeout");
+            logNetworkDiagnose(cleanUrl, QStringLiteral("Tree-Check+60s: m_listening=%1  m_complete=%2  m_open=%3%4")
+                                             .arg(inListening ? QStringLiteral("JA") : QStringLiteral("NEIN"))
+                                             .arg(inComplete ? QStringLiteral("JA") : QStringLiteral("NEIN"))
+                                             .arg(inOpen ? QStringLiteral("JA") : QStringLiteral("NEIN"))
+                                             .arg(result));
         });
     }
     const bool held = m_open.contains(cleanUrl);
+    if (isNetworkScheme(listUrl)) {
+        // Diagnose v3: Start-State loggen — held-Branch (kein frischer
+        // openUrl, nur itemsForDir aus bestehenden Listungsdaten) vs.
+        // frischer openUrl. Zeigt ob die Expansion überhaupt senden wollte.
+        logNetworkDiagnose(listUrl, QStringLiteral("Tree-Start-State: held=%1  m_complete=%2  openUrl-gesendet=%3")
+                                       .arg(held ? QStringLiteral("NEIN (held-Branch)") : QStringLiteral("JA"))
+                                       .arg(m_complete.contains(cleanUrl) ? QStringLiteral("JA") : QStringLiteral("NEIN"))
+                                       .arg(held ? QStringLiteral("NEIN") : QStringLiteral("JA")));
+    }
     m_listening.insert(cleanUrl, node);
     if (!held) {
         m_open.insert(cleanUrl);
@@ -803,6 +831,11 @@ void FolderTree::startListening(Node *node)
     }
     // Already listed for another row, or for the tree this one replaced.
     const KFileItemList items = m_lister->itemsForDir(listUrl);
+    if (isNetworkScheme(listUrl)) {
+        logNetworkDiagnose(listUrl, QStringLiteral("Tree-held-Branch: itemsForDir=%1  m_complete=%2")
+                                       .arg(items.size())
+                                       .arg(m_complete.contains(cleanUrl) ? QStringLiteral("JA") : QStringLiteral("NEIN")));
+    }
     for (const KFileItem &item : items) {
         insertFolder(node, item);
     }
@@ -1001,6 +1034,12 @@ void FolderTree::applySubfolders(const QHash<QUrl, bool> &found)
 void FolderTree::onItemsAdded(const QUrl &dir, const KFileItemList &items)
 {
     const QList<Node *> nodes = m_listening.values(clean(dir));
+    // Diagnose v3: Items-Anzahl + Node-Match loggen — bisher verschwand
+    // eine Items-Lieferung ohne Match still (leere Expansion trotz Daten).
+    if (isNetworkScheme(dir)) {
+        logNetworkDiagnose(dir, QStringLiteral("Tree-ItemsAdded: dir=%1  count=%2  gematchte-Nodes=%3")
+                                     .arg(dir.toString()).arg(items.size()).arg(nodes.size()));
+    }
     for (Node *node : nodes) {
         for (const KFileItem &item : items) {
             insertFolder(node, item);
@@ -1078,6 +1117,16 @@ void FolderTree::onRefreshItems(const QList<QPair<KFileItem, KFileItem>> &items)
 void FolderTree::onCompleted(const QUrl &dir)
 {
     const QUrl url = clean(dir);
+    // Diagnose v3: Raw-Completion VOR dem m_open-Check loggen — bisher
+    // verschwand eine Completion bei URL-Form-Mismatch (openUrl mit Slash
+    // vs. Completion ohne) still ohne jedes Log.
+    if (isNetworkScheme(dir)) {
+        logNetworkDiagnose(dir, QStringLiteral("Tree-Completion-RAW: dir=%1  clean=%2  m_open-Match=%3  m_listening-Match=%4")
+                                     .arg(dir.toString())
+                                     .arg(url.toString())
+                                     .arg(m_open.contains(url) ? QStringLiteral("JA") : QStringLiteral("NEIN"))
+                                     .arg(m_listening.contains(url) ? QStringLiteral("JA") : QStringLiteral("NEIN")));
+    }
     if (!m_open.contains(url)) {
         return;
     }

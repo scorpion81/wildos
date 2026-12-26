@@ -1,3 +1,21 @@
+wildos-files (0.1.91) trixie; urgency=medium
+
+  * Expansion diagnosis logging now covers every signal the folder tree's
+    KCoreDirLister can emit: redirection (raw from/to), listing completion
+    logged before the open-URL match check (a URL-form mismatch no longer
+    vanishes silently), item arrivals with counts and node-match counts,
+    and the start-time state (held branch vs. fresh openUrl). The 60-second
+    check logs a full state snapshot per cycle instead of only a timeout.
+  * Fixed the diagnosis log writing every entry on a single line (missing
+    newline); entries are now one per line and parseable.
+
+  Purpose: locate the silent SFTP root-expansion hang per click cycle —
+  job-level hang vs. URL-form mismatch vs. node filtering — before building
+  the targeted fix. Headless reference: the same URL and configuration
+  complete in seconds, so the hang is app-internal.
+
+ -- Martin <martin@wildos.local>  Sat, 26 Dec 2026 15:05:00 +0100
+
 wildos-files (0.1.90) trixie; urgency=medium
 
   * The sidebar's network folder expansion now lists the folders of a
