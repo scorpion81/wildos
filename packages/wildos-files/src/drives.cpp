@@ -2,6 +2,7 @@
 #include "regionlocale.h"
 #include "clouddrives.h"
 #include "driveformat.h"
+#include "home.h"
 #include "settings.h"
 
 #include <algorithm>
@@ -663,8 +664,14 @@ void Drives::forgetNetworkDrive(const QUrl &url)
     KConfigGroup folders = KSharedConfig::openConfig(QStringLiteral("wildosfilesrc"))->group(QLatin1String(foldersGroup));
     folders.deleteEntry(folderKey(url));
     folders.sync();
+    // Disconnecting forgets the drive completely: its custom display name
+    // goes too, so connecting again starts with the generated name, as the
+    // kept password does.
+    Settings::instance()->setDriveDisplayName(url, QString());
     m_dirty = true;
     Q_EMIT changed();
+    // Quick access on Home shows the same pins, so it refreshes too.
+    Home::instance()->refresh();
 }
 
 QString Drives::networkUdi(const QUrl &url)
