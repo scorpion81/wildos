@@ -730,6 +730,21 @@ QVariantMap Drives::checkNetworkAddress(const QString &text)
     result.insert(QStringLiteral("ok"), true);
     result.insert(QStringLiteral("url"), url);
     result.insert(QStringLiteral("name"), shareName(url, QString()));
+    // Preview the name the drive will get: when the address matches an
+    // already-mapped, named drive (#535), the saved name wins over the raw
+    // host. Same share comparison the drive list uses, so the typed address
+    // and the saved one read as the same drive.
+    for (const QUrl &mapped : Drives::instance()->networkDrives()) {
+        if (sameShare(mapped, url)) {
+            const QString saved = KSharedConfig::openConfig(QStringLiteral("wildosfilesrc"))
+                                        ->group(QLatin1String(namesGroup))
+                                        .readEntry(folderKey(mapped), QString());
+            if (!saved.isEmpty()) {
+                result.insert(QStringLiteral("savedName"), saved);
+            }
+            break;
+        }
+    }
     return result;
 }
 

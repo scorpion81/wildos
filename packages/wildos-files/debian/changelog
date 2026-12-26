@@ -5,6 +5,13 @@ wildos-files (0.1.94) trixie; urgency=medium
     shared folder. Left empty, it keeps its original name. The name is stored
     through the same KConfig path the rename feature uses (#535), so a later
     rename and this one stay consistent.
+  * A named network drive now shows its name instead of the bare hostname in
+    the address bar, tab title, window title, and search field placeholder
+    (#535 consistency) — matched case-insensitively like the drive list does,
+    covering the share root and the folders below it.
+  * The map dialog previews the name the drive will get: including a saved
+    name when the typed address matches an already-mapped, named drive (#535),
+    instead of the raw host.
 
  -- scorpion81 <scorpion81@users.noreply.github.com>  Sat, 26 Dec 2026 22:30:00 +0000
 

@@ -22,6 +22,11 @@ UI.Dialog {
     readonly property string shareText: dialog.address.toString().length > 0
         ? "\\\\" + decodeURIComponent(dialog.address.toString().replace(/^smb:\/\//, "")).replace(/\//g, "\\")
         : ""
+    // What the drive will show: a typed name wins, then an already-saved
+    // name for this address (#535), then the automatic name (host/share).
+    readonly property string effectiveName: dialog.nameBox.text.trim().length > 0
+        ? dialog.nameBox.text.trim()
+        : ((dialog.check.savedName ?? "").length > 0 ? dialog.check.savedName : dialog.check.name)
 
     signal mapped(url address)
 
@@ -176,7 +181,7 @@ UI.Dialog {
         text: dialog.busy ? qsTr("Connecting to %1…").arg(dialog.shareText)
               : dialog.problem.length > 0 ? dialog.problem
               : dialog.tried && !dialog.check.ok ? (dialog.check.message ?? "")
-              : dialog.check.ok ? qsTr("It will show as %1").arg(dialog.nameBox.text.trim().length > 0 ? dialog.nameBox.text.trim() : dialog.check.name)
+              : dialog.check.ok ? qsTr("It will show as %1").arg(dialog.effectiveName)
               : qsTr("The computer's name and the shared folder, such as %1").arg("\\\\nas\\Media")
         font.pixelSize: UI.Style.px(12)
         color: !dialog.busy && (dialog.problem.length > 0 || (dialog.tried && !dialog.check.ok)) ? UI.Style.danger : UI.Style.inkMuted

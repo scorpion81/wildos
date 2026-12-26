@@ -516,6 +516,29 @@ QString FolderModel::kind() const
     return QStringLiteral("folder");
 }
 
+// The named drive that covers url, or an empty string when no mapped drive
+// is named for it (#535: KConfig "Network drive names", read by scan()).
+// Matches scheme and host case-insensitively (as Drives::sameShare does),
+// and covers the share root plus folders below it, so sftp://server names
+// every folder on that server and smb://server/Media names its subfolders.
+static QString namedDriveName(const QUrl &url)
+{
+    const QUrl clean = url.adjusted(QUrl::StripTrailingSlash);
+    for (const Drive &drive : Drives::instance()->list()) {
+        const QUrl d = drive.url.adjusted(QUrl::StripTrailingSlash);
+        if (d.scheme().compare(clean.scheme(), Qt::CaseInsensitive) != 0
+            || d.host().toLower() != clean.host().toLower()) {
+            continue;
+        }
+        const QString dPath = d.path().isEmpty() ? QStringLiteral("/") : d.path();
+        const QString mPath = clean.path().isEmpty() ? QStringLiteral("/") : clean.path();
+        if (mPath == dPath || dPath == QStringLiteral("/") || mPath.startsWith(dPath + QLatin1Char('/'))) {
+            return drive.name;
+        }
+    }
+    return QString();
+}
+
 QString FolderModel::title() const
 {
     if (isComputer(m_url)) {
@@ -557,7 +580,13 @@ QString FolderModel::title() const
     if (name.isEmpty() && m_url.scheme() == QLatin1String("audiocd")) {
         return QCoreApplication::translate("Drives", "Audio CD");
     }
-    return name.isEmpty() ? m_url.host() : name;
+    if (name.isEmpty()) {
+        // The drive root: show the drive's named name (#535) instead of the
+        // bare hostname. Same matching the crumbs use.
+        const QString named = namedDriveName(m_url);
+        return named.isEmpty() ? m_url.host() : named;
+    }
+    return name;
 }
 
 QString FolderModel::iconName() const
@@ -698,7 +727,12 @@ QVariantList FolderModel::crumbs() const
         add(QCoreApplication::translate("FolderModel", "This computer"), computerUrl());
         add(QCoreApplication::translate("Drives", "Audio CD"), url);
     } else {
-        add(m_url.host().isEmpty() ? m_url.scheme() : m_url.host(), url);
+        // Show the drive's display name when it has one (#535, KConfig
+        // "Network drive names", read by scan() — set via the right-click
+        // rename or the map dialog's name field), covering the share root and
+        // folders below it. Falls back to the bare host when unnamed.
+        const QString named = namedDriveName(m_url);
+        add(named.isEmpty() ? (m_url.host().isEmpty() ? m_url.scheme() : m_url.host()) : named, url);
     }
     const QStringList parts = m_url.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
     QString current;
